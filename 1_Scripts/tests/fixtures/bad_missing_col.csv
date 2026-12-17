@@ -1,0 +1,6 @@
+date,time,receipt,receipt_key,payment,item_no,item_name,category,dish,size_code,size_meaning,qty,unit_price,hour,daypart
+2024-01-04,18:15:09,3,2024-01-04-3,Debit Card,61,OFADA RICE M,"Rice, Pasta & Beans",Ofada Rice,M,Medium (inferred),1.0,7500.0,18,Evening
+2024-01-04,18:15:09,3,2024-01-04-3,Debit Card,146,AMALA AND EWEDU P,Local Meals,Amala & Ewedu,P,Premium,1.0,7600.0,18,Evening
+2024-01-04,18:15:09,3,2024-01-04-3,Debit Card,28,TAKEAWAY,Packaging & Fees,Takeaway,,,2.0,250.0,18,Evening
+2024-01-04,18:17:53,4,2024-01-04-4,Debit Card,45,PLANTAIN & EGG SAUCE,Local Meals,Plantain & Egg Sauce,,,1.0,4500.0,18,Evening
+2024-01-04,18:17:53,4,2024-01-04-4,Debit Card,28,TAKEAWAY,Packaging & Fees,Takeaway,,,1.0,250.0,18,Evening

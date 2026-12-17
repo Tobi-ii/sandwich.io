@@ -1,0 +1,2 @@
+date,time,receipt,receipt_key,payment,item_no,item_name,category,dish,size_code,size_meaning,qty,unit_price,line_total,hour,daypart
+2024-01-04,8:00:00 PM,1,k1,Cash,1,Café,Rice, Pasta & Beans,Dish,P,1,100,100,20,Evening

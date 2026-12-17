@@ -1,0 +1,83 @@
+// =====================================================================
+// Sandwich / Fraiche - all 39 DAX measures (extracted from Sales.tmdl)
+// This is the behavioural specification to port into Python.
+// =====================================================================
+
+	measure Revenue = SUM ( Sales[line_total] )
+
+	measure Receipts = DISTINCTCOUNT ( Sales[receipt_key] )
+
+	measure 'Avg Ticket' = DIVIDE ( [Revenue], [Receipts] )
+
+	measure 'Units Sold' = SUM ( Sales[qty] )
+
+	measure 'Food Revenue' = CALCULATE ( [Revenue], KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ) )
+
+	measure 'Food Receipts' = CALCULATE ( [Receipts], KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ) )
+
+	measure 'Avg Food Ticket' = DIVIDE ( [Food Revenue], [Food Receipts] )
+
+	measure 'Cash Share' = DIVIDE ( CALCULATE ( [Revenue], Sales[payment] = "Cash" ), [Revenue] )
+
+	measure 'Revenue Share' = DIVIDE ( [Revenue], CALCULATE ( [Revenue], ALLSELECTED ( Sales ) ) )
+
+	measure 'Revenue Rank' = RANKX ( ALLSELECTED ( Sales[dish] ), [Revenue], , DESC )
+
+	measure 'Menu Units' = CALCULATE ( [Units Sold], KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ), KEEPFILTERS ( Sales[dish] <> "Takeaway" ) )
+
+	measure 'Menu Receipts' = CALCULATE ( [Receipts], KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ), KEEPFILTERS ( Sales[dish] <> "Takeaway" ) )
+
+	measure 'Avg Menu Price' = DIVIDE ( [Menu Income], [Menu Units] )
+
+	measure 'Menu Share' = DIVIDE ( [Menu Income], CALCULATE ( [Menu Income], ALLSELECTED ( Sales ) ) )
+
+	measure 'Menu Rank' = IF ( HASONEVALUE ( Sales[dish] ), RANKX ( ALLSELECTED ( Sales[dish], Sales[category] ), [Menu Income], , DESC ) )
+
+	measure 'Menu Dishes' = CALCULATE ( DISTINCTCOUNT ( Sales[dish] ), KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ), KEEPFILTERS ( Sales[dish] <> "Takeaway" ) )
+
+	measure 'Top Dish' = VAR t = TOPN ( 1, VALUES ( Sales[dish] ), [Revenue], DESC ) RETURN MAXX ( t, Sales[dish] )
+
+	measure 'Best Weekday' = VAR t = ADDCOLUMNS ( VALUES ( Sales[weekday] ), "@Rev", [Revenue per Trading Day] ) RETURN MAXX ( TOPN ( 1, t, [@Rev], DESC ), Sales[weekday] )
+
+	measure 'Peak Hour' = VAR t = TOPN ( 1, VALUES ( Sales[hour] ), [Revenue], DESC ) VAR h = MAXX ( t, Sales[hour] ) RETURN IF ( h < 12, h & "am", IF ( h = 12, "12pm", ( h - 12 ) & "pm" ) )
+
+	measure 'Trading Days' = DISTINCTCOUNT ( Sales[date] )
+
+	measure 'Revenue per Trading Day' = DIVIDE ( [Revenue], [Trading Days] )
+
+	measure 'Menu Income' = CALCULATE ( [Revenue], KEEPFILTERS ( Sales[category] <> "Packaging & Fees" ), KEEPFILTERS ( Sales[dish] <> "Takeaway" ) )
+
+	measure 'Menu Items per Receipt' = DIVIDE ( [Menu Units], [Receipts] )
+
+	measure 'Menu Avg Ticket' = DIVIDE ( [Menu Income], [Receipts] )
+
+	measure 'Cost Coverage %' = COALESCE ( DIVIDE ( CALCULATE ( [Revenue], FILTER ( Sales, NOT ISBLANK ( Sales[unit_cost] ) ) ), [Revenue] ), 0 )
+
+	measure COGS = SUMX ( Sales, Sales[qty] * Sales[unit_cost] )
+
+	measure 'Gross Profit' = IF ( [Cost Coverage %] >= 0.95, [Revenue] - [COGS] )
+
+	measure 'Gross Margin %' = DIVIDE ( [Gross Profit], [Revenue] )
+
+	measure OPEX = CALCULATE ( SUMX ( Expenses, Expenses[daily_amount] ), TREATAS ( VALUES ( Sales[month_start] ), Expenses[month_start] ) )
+
+	measure 'OPEX %' = DIVIDE ( [OPEX], [Revenue] )
+
+	measure 'Net Profit' = VAR gp = [Gross Profit] RETURN IF ( ISBLANK ( gp ) || ISFILTERED ( Sales[category] ) || ISFILTERED ( Sales[dish] ) || ISFILTERED ( Sales[payment] ) || ISFILTERED ( Sales[daypart] ), BLANK (), gp - [OPEX] )
+
+	measure 'Net Margin %' = DIVIDE ( [Net Profit], [Revenue] )
+
+	measure 'After OPEX, before food cost' = [Revenue] - [OPEX]
+
+	measure 'Cost Status' = IF ( [Cost Coverage %] >= 0.95, "Cost data loaded", "Cost data incomplete: " & FORMAT ( [Cost Coverage %], "0%" ) & " of revenue costed" )
+
+	measure 'COGS Text' = IF ( ISBLANK ( [COGS] ), "-", FORMAT ( [COGS], "â‚¦#,0" ) )
+
+	measure 'Gross Text' = IF ( ISBLANK ( [Gross Profit] ), "-", FORMAT ( [Gross Profit], "â‚¦#,0" ) )
+
+	measure 'Net Text' = IF ( ISBLANK ( [Net Profit] ), "-", FORMAT ( [Net Profit], "â‚¦#,0" ) )
+
+	measure 'Fuel Generator' = CALCULATE ( [OPEX], Expenses[category] = "Fuel", Expenses[detail] = "Generator" )
+
+	measure 'Fuel Delivery Bikes' = CALCULATE ( [OPEX], Expenses[category] = "Fuel", Expenses[detail] = "Delivery bikes" )
+

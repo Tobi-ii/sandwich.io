@@ -1,0 +1,42 @@
+// =====================================================================
+// Fraiche Restaurant 2024 - Power BI measures
+// Table names: Sales (PowerBI_Sales.csv), Calendar (PowerBI_Calendar.csv)
+// =====================================================================
+
+Revenue = SUM ( Sales[line_total] )
+
+Receipts = DISTINCTCOUNT ( Sales[receipt_key] )
+
+Avg Ticket = DIVIDE ( [Revenue], [Receipts] )
+
+Units Sold = SUM ( Sales[qty] )
+
+Items per Receipt = DIVIDE ( [Units Sold], [Receipts] )
+
+Avg Selling Price = DIVIDE ( [Revenue], [Units Sold] )
+
+// --- time comparisons -------------------------------------------------
+Revenue PY =
+CALCULATE ( [Revenue], SAMEPERIODLASTYEAR ( 'Calendar'[date] ) )
+
+Revenue vs PY % =
+DIVIDE ( [Revenue] - [Revenue PY], [Revenue PY] )
+
+Revenue Prev Month =
+CALCULATE ( [Revenue], DATEADD ( 'Calendar'[date], -1, MONTH ) )
+
+Revenue MoM % =
+DIVIDE ( [Revenue] - [Revenue Prev Month], [Revenue Prev Month] )
+
+// --- mix --------------------------------------------------------------
+Cash Share =
+DIVIDE ( CALCULATE ( [Revenue], Sales[payment] = "Cash" ), [Revenue] )
+
+Food Revenue =
+CALCULATE ( [Revenue], Sales[category] <> "Packaging & Fees" )
+
+// --- optional helpers -------------------------------------------------
+Food Receipts =
+CALCULATE ( [Receipts], Sales[category] <> "Packaging & Fees" )
+
+Avg Food Ticket = DIVIDE ( [Food Revenue], [Food Receipts] )

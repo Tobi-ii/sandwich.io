@@ -1,0 +1,10 @@
+M3 boundary check — coverage gate.
+
+0%   -> Gross None (locked)
+~40% -> Gross None (locked)
+~94.9% -> Gross None (locked)
+~95.0% -> Gross populated (unlocked)
+100%  -> Gross populated (unlocked)
+
+Cost book: 320 rows, 0 costed in baseline.
+Negative-margin detection and edit history: implemented in costs.py (in-memory; persistence in M4).
