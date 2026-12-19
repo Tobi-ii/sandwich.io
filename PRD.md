@@ -105,7 +105,8 @@ Sandwich's defensible differences:
 | Ingestion | CSV upload in the 16-column Sandwich schema; validation; summary; explicit row-level rejects |
 | Cost book | Per-`item_name` unit cost entry, sorted by revenue, searchable, persistent |
 | Expenses | Dated expense entry with `spread` in day / month / quarter / year; allocation preview |
-| Dashboard | Six pages: Overview, Sales, Menu, Customers, Operations, Profitability |
+| Dashboard | Six tabs: Overview, Sales, Menu & Dishes, Trading Hours, Payments, Profit & P&L |
+| Demo site shell | Public Home, sample-data Analytics preview, and Pricing pages; session-only demo login (`Frainche`) and simulated signup/checkout. No real authentication or payment processing. |
 | Filters | Date range, category, payment method, daypart, weekday — shared across pages |
 | Gating | Cost coverage %, Cost Status, blank Gross/Net profit below 95% |
 | Insights | Deterministic observations only (no AI) |
@@ -116,7 +117,7 @@ Sandwich's defensible differences:
 ### 6.2 Explicitly out of scope — Phase 0
 
 - React / Next.js frontend
-- Multi-tenant accounts, authentication, billing
+- Multi-tenant accounts, real authentication, billing (the Phase 0 site shell is demo-only)
 - Direct QuickBooks/POS API integration
 - Raw QuickBooks export parsing (the guide + 16-column schema bridge this)
 - AI chat or AI-generated commentary

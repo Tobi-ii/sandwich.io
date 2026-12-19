@@ -236,21 +236,19 @@ def opex_pct(df, expenses_df=None):
     return o / r if r else None
 
 
-def net_profit(df, expenses_df=None):
+def net_profit(df, expenses_df=None, filter_context=None):
+    """Net Profit. Blank when Category/Dish/Payment/Daypart filters are active (PRD)."""
     gp = gross_profit(df)
     if gp is None:
         return None
-    # blank if filtered by category/dish/payment/daypart (single-value not handled here; treat any filter as filtered)
-    if df["category"].nunique() < (df["category"].nunique() if False else 999999) and False:
-        pass
-    # For baseline (no filters) compute; if df is a subset filter, still compute but PRD says blank when filtered.
-    # We'll expose a flag via attribute; default allow.
+    if filter_context is not None and getattr(filter_context, "blocks_net_profit", lambda: False)():
+        return None
     o = opex(df, expenses_df)
     return gp - o
 
 
-def net_margin_pct(df, expenses_df=None):
-    np_ = net_profit(df, expenses_df)
+def net_margin_pct(df, expenses_df=None, filter_context=None):
+    np_ = net_profit(df, expenses_df, filter_context)
     r = revenue(df)
     return (np_ / r) if (np_ is not None and r) else None
 
@@ -263,7 +261,17 @@ def cost_status(df):
     cc = cost_coverage_pct(df)
     if cc >= 0.95:
         return "Cost data loaded"
-    return f"Cost data incomplete: {cc:.0%} of revenue costed"
+    return f"Cost data incomplete: {cc:.2%} of revenue costed"
+
+
+def cost_coverage_detail(df):
+    """Exact coverage + uncosted menu-item count for the gate panel."""
+    cc = cost_coverage_pct(df)
+    uncosted = 0
+    if "unit_cost" in df.columns and "item_name" in df.columns:
+        mask = df["unit_cost"].isna()
+        uncosted = int(df.loc[mask, "item_name"].nunique())
+    return {"coverage": cc, "uncosted_items": uncosted, "unlocked": cc >= 0.95}
 
 
 def cogs_text(df):
@@ -301,7 +309,7 @@ def fuel_delivery_bikes(df, expenses_df=None):
     return float(ex[ex["ms"].isin(ms)]["daily_amount"].sum())
 
 
-def all_measures(df, expenses_df=None):
+def all_measures(df, expenses_df=None, filter_context=None):
     """Return dict of all 39 measure values for the given (possibly filtered) df."""
     return {
         "Revenue": revenue(df),
@@ -332,8 +340,8 @@ def all_measures(df, expenses_df=None):
         "Gross Margin %": gross_margin_pct(df),
         "OPEX": opex(df, expenses_df),
         "OPEX %": opex_pct(df, expenses_df),
-        "Net Profit": net_profit(df, expenses_df),
-        "Net Margin %": net_margin_pct(df, expenses_df),
+        "Net Profit": net_profit(df, expenses_df, filter_context),
+        "Net Margin %": net_margin_pct(df, expenses_df, filter_context),
         "After OPEX, before food cost": after_opex_before_food_cost(df, expenses_df),
         "Cost Status": cost_status(df),
         "COGS Text": cogs_text(df),
@@ -344,3 +352,78 @@ def all_measures(df, expenses_df=None):
         "Best Weekday": best_weekday(df),
         "Peak Hour": peak_hour(df),
     }
+
+
+# ---- Chart series helpers (aggregations only; no measure definitions) ----
+
+def revenue_by_month(df):
+    """Revenue per calendar month, in chronological order."""
+    if df is None or df.empty or "month_label" not in df.columns:
+        return pd.Series(dtype=float)
+    g = (df.groupby(["month_start", "month_label"], as_index=False)["line_total"].sum()
+           .sort_values("month_start"))
+    return pd.Series(g["line_total"].to_numpy(), index=g["month_label"].to_numpy(), dtype=float)
+
+
+def revenue_by_daypart(df):
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    return df.groupby("daypart")["line_total"].sum().sort_values(ascending=False)
+
+
+def units_by_dish(df, top=10):
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    m = df[(df["category"] != "Packaging & Fees") & (df["dish"] != "Takeaway")]
+    return m.groupby("dish")["qty"].sum().sort_values(ascending=False).head(top)
+
+
+def gross_profit_by_dish(df, top=10):
+    """Gross profit per dish. Returns None when cost coverage is below 95%."""
+    if df is None or df.empty:
+        return None
+    if cost_coverage_pct(df) < 0.95:
+        return None
+    m = df[(df["category"] != "Packaging & Fees") & (df["dish"] != "Takeaway")].copy()
+    m["_cogs"] = (m["qty"] * m["unit_cost"]).fillna(0.0)
+    g = m.groupby("dish").agg(rev=("line_total", "sum"), cogs=("_cogs", "sum"))
+    g["gp"] = g["rev"] - g["cogs"]
+    return g["gp"].sort_values(ascending=False).head(top)
+
+
+def avg_ticket_by_payment(df):
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    g = df.groupby("payment").agg(rev=("line_total", "sum"), receipts=("receipt_key", "nunique"))
+    g = g[g["receipts"] > 0]
+    return (g["rev"] / g["receipts"]).sort_values(ascending=False)
+
+
+def opex_by_category(df, expenses_df=None):
+    """Operating expenses grouped by category for the months present in df."""
+    if expenses_df is None or expenses_df.empty or df is None or df.empty:
+        return pd.Series(dtype=float)
+    ex = _expand_expenses(expenses_df)
+    if ex.empty:
+        return pd.Series(dtype=float)
+    ms = set(pd.to_datetime(df["date"]).dt.to_period("M").astype(str))
+    ex["ms"] = pd.to_datetime(ex["month_start"]).dt.to_period("M").astype(str)
+    filt = ex[ex["ms"].isin(ms)]
+    return filt.groupby("category")["daily_amount"].sum().sort_values(ascending=False)
+
+
+def pnl_breakdown(df, expenses_df=None, filter_context=None):
+    """P&L ladder. Returns None when gross profit is gated (coverage < 95%)."""
+    gp = gross_profit(df)
+    if gp is None:
+        return None
+    out = {
+        "Revenue": revenue(df),
+        "COGS": cogs(df),
+        "Gross Profit": gp,
+        "OPEX": opex(df, expenses_df),
+    }
+    np_ = net_profit(df, expenses_df, filter_context)
+    if np_ is not None:
+        out["Net Profit"] = np_
+    return out
