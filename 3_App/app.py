@@ -6,14 +6,14 @@ import plotly.graph_objects as go
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "1_Scripts"))
 
-from ingest import validate as _validate
+from ingest import validate as _validate, same_period
 from metrics import (
     all_measures, cost_coverage_detail,
     revenue_by_month, revenue_by_daypart, units_by_dish,
     gross_profit_by_dish, avg_ticket_by_payment, opex_by_category,
     pnl_breakdown,
 )
-from upload_checks import analyse_bytes
+from upload_checks import analyse_bytes, add_blocking_checks
 from theme import CSS, COLORS
 from demo_data import build_demo_data
 
@@ -25,6 +25,10 @@ ss.setdefault("raw", None)
 ss.setdefault("name", None)
 ss.setdefault("size", 0)
 ss.setdefault("fhash", None)
+ss.setdefault("upload_period", None)
+ss.setdefault("pending_upload", None)
+ss.setdefault("upload_history", [])
+ss.setdefault("reupload_open", False)
 ss.setdefault("begun", False)
 ss.setdefault("step", 0)
 ss.setdefault("uploaded_df", None)
@@ -207,13 +211,41 @@ def steps_html(current):
     return '<ol class="steps">' + "".join(out) + "</ol>"
 
 
-def take(f):
+def _period_label(period):
+    if not period:
+        return ""
+    a, b = period
+    if a.year == b.year:
+        return f"{a.day} {a:%b} to {b.day} {b:%b %Y}"
+    return f"{a.day} {a:%b %Y} to {b.day} {b:%b %Y}"
+
+
+def _accept_upload(raw, name, h, period=None):
+    ss.raw, ss.name, ss.size, ss.fhash = raw, name, len(raw), h
+    ss.upload_period = period
+    ss.begun, ss.step = False, 0
+    ss.uploaded_df = None
+    ss.uploaded_ex = None
+    ss.expenses = []
+    ss.reupload_open = False
+    clear_filters()
+
+
+def take(f, prompt_same_period=False):
     raw = f.getvalue()
     h = hashlib.md5(raw).hexdigest()
     if h == ss.fhash:
         return
-    ss.raw, ss.name, ss.size, ss.fhash, ss.begun, ss.step = raw, f.name, len(raw), h, False, 0
-    clear_filters()
+    report = analyse_bytes(raw)
+    period = None
+    if report.ok_to_continue and report.summary:
+        period = (report.summary["first"], report.summary["last"])
+    if prompt_same_period and ss.raw is not None and same_period(ss.upload_period, period):
+        ss.pending_upload = {"raw": raw, "name": f.name, "size": len(raw), "hash": h, "period": period}
+        ss.reupload_open = False
+        st.rerun()
+        return
+    _accept_upload(raw, f.name, h, period)
     st.rerun()
 
 
@@ -825,6 +857,28 @@ def render_upload_flow():
     st.markdown('<h1 class="brand">Sandwich</h1>', unsafe_allow_html=True)
     st.markdown('<p class="lede">Load a sales export and check it before you analyse it.</p>', unsafe_allow_html=True)
 
+    if ss.get("pending_upload"):
+        p = ss.pending_upload
+        st.warning(
+            f"**{p['name']}** covers the same period as the loaded file **{ss.name}** "
+            f"({_period_label(p['period'])}). Replace the current file or keep it?"
+        )
+        pc1, pc2 = st.columns(2)
+        with pc1:
+            if st.button("Replace with the new file", type="primary", key="reupload_replace"):
+                ss.upload_history.append({
+                    "name": ss.name, "hash": ss.fhash, "period": ss.upload_period,
+                    "raw": ss.raw, "superseded_by": p["hash"],
+                })
+                _accept_upload(p["raw"], p["name"], p["hash"], p["period"])
+                ss.pending_upload = None
+                st.rerun()
+        with pc2:
+            if st.button("Keep the current file", key="reupload_keep"):
+                ss.pending_upload = None
+                st.rerun()
+        return
+
     if ss.raw is None:
         st.markdown(steps_html(0), unsafe_allow_html=True)
         src = st.selectbox("Source system", list(SOURCE_SYSTEMS.keys()), help="Other POS systems will be added later.")
@@ -841,7 +895,9 @@ def render_upload_flow():
         with open(tmp, "wb") as fh:
             fh.write(ss.raw)
         res = _validate(tmp)
-        if res.ok:
+        if not res.ok:
+            add_blocking_checks(report, res.blocking)
+        else:
             cb = pd.read_excel(os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"), sheet_name="Item Costs")
             ex = pd.read_excel(os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"), sheet_name="Expenses")
             from costs import apply_costs
@@ -850,6 +906,15 @@ def render_upload_flow():
             if not ss.begun:
                 ss.step = 1
     st.markdown(steps_html(ss.get("step", 0)), unsafe_allow_html=True)
+
+    if ss.uploaded_df is not None and not ss.get("reupload_open"):
+        if st.button("Upload a different file", key="reupload_btn"):
+            ss.reupload_open = True
+            st.rerun()
+    if ss.get("reupload_open"):
+        f2 = st.file_uploader("Choose a different sales export (CSV)", type="csv", key="reupload_file")
+        if f2 is not None:
+            take(f2, prompt_same_period=True)
 
     s = report.summary
     if s:
@@ -1051,6 +1116,9 @@ def render_workspace():
             ss.raw = None
             ss.name = None
             ss.fhash = None
+            ss.upload_period = None
+            ss.pending_upload = None
+            ss.reupload_open = False
             ss.uploaded_df = None
             ss.uploaded_ex = None
             ss.expenses = []

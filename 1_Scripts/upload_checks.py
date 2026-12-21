@@ -49,6 +49,16 @@ def read_csv(raw: bytes) -> pd.DataFrame:
 
 def analyse_bytes(raw: bytes) -> Report:
     """Read and check an upload. Never raises: an unreadable file becomes a 'fix' check."""
+    if not raw.strip():
+        return Report(False, [Check("fix", "File",
+                                    "This file is empty. Export the sales report again with the sales lines included.")],
+                      None)
+    try:
+        raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return Report(False, [Check("fix", "Encoding",
+                                    "This file is not UTF-8. Re-export it as UTF-8 (with or without BOM); "
+                                    "Latin-1 is not accepted.")], None)
     try:
         df = read_csv(raw)
     except Exception:  # empty file, binary file, broken quoting, bad encoding
@@ -56,6 +66,15 @@ def analyse_bytes(raw: bytes) -> Report:
                                     "This file could not be read as a CSV. Export it again as a comma-separated CSV file.")],
                       None)
     return analyse(df)
+
+
+def add_blocking_checks(report: Report, messages: list[str], title: str = "Data rules") -> Report:
+    """Attach ingest-level blocking messages to a UI report and keep it closed."""
+    for message in messages:
+        report.checks.append(Check("fix", title, message))
+    report.checks = _sorted(report.checks)
+    report.ok_to_continue = False
+    return report
 
 
 def parse_dates(s: pd.Series) -> tuple[pd.Series, bool]:

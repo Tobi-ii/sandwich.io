@@ -39,7 +39,7 @@ class IngestResult:
 
 def _read_raw(path: str, result: IngestResult) -> pd.DataFrame | None:
     # V12: encoding
-    for enc in ("utf-8", "utf-8-sig"):
+    for enc in ("utf-8-sig", "utf-8"):
         try:
             with open(path, "r", encoding=enc) as f:
                 f.read()
@@ -49,8 +49,18 @@ def _read_raw(path: str, result: IngestResult) -> pd.DataFrame | None:
         except Exception as e:
             result.add_blocking(f"V12: cannot read file as UTF-8 ({e})")
             return None
-    result.add_blocking("V12: file is not valid UTF-8 or UTF-8 with BOM; Latin-1 is not accepted")
+    result.add_blocking(
+        "V12: file is not valid UTF-8 or UTF-8 with BOM. Re-export it as UTF-8; "
+        "Latin-1 is not accepted"
+    )
     return None
+
+
+def same_period(previous, candidate) -> bool:
+    """True when two (first, last) date ranges cover the same period."""
+    if previous is None or candidate is None:
+        return False
+    return tuple(previous) == tuple(candidate)
 
 
 def validate(path: str, source: str = "quickbooks") -> IngestResult:
@@ -85,7 +95,7 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
     df = df[[c for c in __import__("schema").SALES_COLUMNS]].copy()
 
     # V2: dates parse; plausible range
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df["date"] = pd.to_datetime(df["date"], errors="coerce", format="%Y-%m-%d")
     bad_dates = df["date"].isna().sum()
     if bad_dates:
         result.add_blocking(f"V2: {bad_dates} rows have unparseable dates")
