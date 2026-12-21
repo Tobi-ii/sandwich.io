@@ -3,13 +3,27 @@
 import streamlit as st
 
 
-def kpi_card(label, value, caption=None, tone=None):
-    """One KPI card rendered in the caller's container (no internal columns)."""
+def _kpi_html(label, value, caption=None, tone=None, small=False):
     tone_cls = f" tone-{tone}" if tone else ""
+    size_cls = " small" if small else ""
     cap = f'<div class="cap">{caption}</div>' if caption else ""
-    st.markdown(
+    return (
         f'<div class="kpi-card"><div class="label">{label}</div>'
-        f'<div class="value{tone_cls}">{value}</div>{cap}</div>',
+        f'<div class="value{tone_cls}{size_cls}">{value}</div>{cap}</div>'
+    )
+
+
+def kpi_card(label, value, caption=None, tone=None, small=False):
+    """One KPI card rendered in the caller's container (no internal columns)."""
+    st.markdown(_kpi_html(label, value, caption, tone, small), unsafe_allow_html=True)
+
+
+def kpi_grid(cards, columns=4):
+    """Render KPI cards in one CSS grid for uniform row/column spacing."""
+    cells = "".join(_kpi_html(**card) for card in cards)
+    st.markdown(
+        f'<div class="kpi-grid" style="grid-template-columns:repeat({columns},minmax(0,1fr))">'
+        f"{cells}</div>",
         unsafe_allow_html=True,
     )
 

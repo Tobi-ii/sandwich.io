@@ -455,7 +455,11 @@ section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--acc
 .kpi-card .value.tone-accent { color:var(--accent); }
 .kpi-card .value.tone-positive { color:var(--pass); }
 .kpi-card .value.tone-negative { color:var(--fix); }
+.kpi-card .value.small { font-size:1.1rem; letter-spacing:-.015em; }
 .kpi-card .cap { color:var(--muted); font-size:0.74rem; line-height:1.4; margin-top:0.42rem; }
+.kpi-grid { display:grid; gap:1rem; grid-auto-rows:1fr; width:100%; margin:0; }
+.kpi-grid .kpi-card { display:flex; flex-direction:column; min-width:0; height:100%; box-sizing:border-box; }
+.kpi-grid .kpi-card .value { overflow-wrap:anywhere; }
 
 .st-key-dashboard [class*="st-key-chart_"],
 .st-key-dashboard [class*="st-key-card_"],
@@ -481,16 +485,44 @@ section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--acc
 .gate-panel .gate-body { color:var(--muted); font-size:0.82rem; margin-top:0.15rem; }
 .gate-panel .gate-extra { color:var(--muted); font-size:0.8rem; margin-top:0.2rem; }
 
-.st-key-pnl_facts {
-  gap:0.3rem !important;
-  background:#fff; border:1px solid var(--line); border-radius:15px;
-  padding:0.95rem 1.2rem !important; box-shadow:var(--shadow-sm); margin-bottom:0.5rem;
+/* ---------- Expense list with hover delete ---------- */
+.st-key-expense_table { margin-top:0.35rem; }
+.st-key-expense_table .expense-head {
+  color:var(--muted); font-size:0.64rem; font-weight:700; letter-spacing:.075em;
+  text-transform:uppercase; padding:0 0.5rem 0.45rem; line-height:1.3;
 }
-.st-key-pnl_facts [data-testid="stElementContainer"] { margin:0 !important; }
-.st-key-pnl_facts [data-testid="stMarkdownContainer"] { margin-bottom:0 !important; }
-.st-key-pnl_facts p { margin:0 !important; font-size:0.86rem; color:var(--muted); line-height:1.55; }
-.st-key-pnl_facts p strong { color:var(--ink); }
-.st-key-pnl_facts [data-testid="stCaptionContainer"] p { font-size:0.76rem; line-height:1.45; margin-top:0 !important; }
+.st-key-expense_table .expense-cell {
+  font-size:0.86rem; color:var(--ink); padding:0.5rem 0.15rem; line-height:1.35;
+}
+.st-key-expense_table .expense-cat { color:var(--muted); font-size:0.8rem; }
+.st-key-expense_table .expense-amount { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+.st-key-expense_table .expense-head.expense-amount { font-weight:700; }
+[class*="st-key-expense_row_"] {
+  border-top:1px solid var(--line-soft); border-radius:9px;
+  padding:0 0.35rem; margin:0 -0.35rem;
+  transition:background .15s ease;
+}
+[class*="st-key-expense_row_"]:hover,
+[class*="st-key-expense_row_"]:focus-within { background:#FAFAF8; }
+[class*="st-key-expense_row_"] [data-testid="stHorizontalBlock"] { align-items:center; }
+[class*="st-key-expense_row_"] .stButton { margin:0; display:flex; justify-content:flex-end; }
+[class*="st-key-expense_row_"] .stButton button {
+  opacity:0; transform:translateX(3px);
+  min-height:1.9rem !important; width:1.9rem !important; height:1.9rem !important; padding:0 !important;
+  border-radius:8px !important; border:1px solid transparent !important; background:transparent !important;
+  color:var(--muted) !important; box-shadow:none !important;
+  transition:opacity .15s ease, transform .15s ease, background .15s ease, color .15s ease, border-color .15s ease;
+}
+[class*="st-key-expense_row_"]:hover .stButton button,
+[class*="st-key-expense_row_"]:focus-within .stButton button,
+[class*="st-key-expense_row_"] .stButton button:focus-visible { opacity:1; transform:translateX(0); }
+[class*="st-key-expense_row_"] .stButton button:hover {
+  background:#FEF2F2 !important; border-color:#FECACA !important; color:var(--fix) !important;
+}
+[class*="st-key-expense_row_"] .stButton button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (hover: none) {
+  [class*="st-key-expense_row_"] .stButton button { opacity:1; transform:none; }
+}
 
 .st-key-dashboard .stTabs { margin-top:0.15rem; }
 .st-key-dashboard .stTabs [data-baseweb="tab-list"],
@@ -548,6 +580,10 @@ section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--acc
 
 @media (max-width: 900px) {
   .st-key-plan_Starter, .st-key-plan_Growth, .st-key-plan_Pro { min-height:0; }
+  .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+}
+@media (max-width: 560px) {
+  .kpi-grid { grid-template-columns:1fr !important; }
 }
 @media (max-width: 760px) {
   .block-container, [data-testid="stMainBlockContainer"] { padding-left:1rem; padding-right:1rem; }

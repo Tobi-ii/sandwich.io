@@ -1,4 +1,4 @@
-import os, sys, hashlib, hmac
+import os, sys, hashlib, hmac, html
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
@@ -538,7 +538,7 @@ def render_dashboard(df, ex, demo=False):
 
 def _render_dashboard_body(df, ex, demo=False):
     from shared import filters
-    from ui_components import empty_state, kpi_card, gate_panel, locked_metric, chart_card, scroll_table
+    from ui_components import empty_state, kpi_card, kpi_grid, gate_panel, locked_metric, chart_card, scroll_table
 
     fdf, ctx = filters(df)
     if fdf.empty:
@@ -697,28 +697,37 @@ def _render_dashboard_body(df, ex, demo=False):
 
     with tabs[5]:
         gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
-        with st.container(key="pnl_facts"):
-            st.write("Cost Coverage %:", f"{m['Cost Coverage %']:.2%}")
-            st.write("COGS (costed items only):", f"\u20a6{m['COGS']:,.0f}")
-            if m["Gross Profit"] is not None:
-                st.write("Gross Profit:", f"\u20a6{m['Gross Profit']:,.0f}")
-                st.write("Gross Margin %:", f"{m['Gross Margin %']:.1%}")
-            else:
-                locked_metric("Gross Profit", "Locked until cost coverage reaches 95.00%.")
-                locked_metric("Gross Margin %", "Locked until cost coverage reaches 95.00%.")
-            st.write("OPEX:", f"\u20a6{m['OPEX']:,.0f}")
-            st.write("OPEX %:", f"{m['OPEX %']:.1%}" if m['OPEX %'] is not None else "-")
-            st.write("After OPEX, before food cost:", f"\u20a6{m['After OPEX, before food cost']:,.0f}")
-            if m["Net Profit"] is not None:
-                st.write("Net Profit:", f"\u20a6{m['Net Profit']:,.0f}")
-                st.write("Net Margin %:", f"{m['Net Margin %']:.1%}")
-            else:
-                reason = "Net Profit is unavailable when Category, Payment, or Daypart filters are active." if ctx.blocks_net_profit() else "Locked until cost coverage reaches 95.00%."
-                locked_metric("Net Profit", reason)
-                locked_metric("Net Margin %", reason)
-            st.write("Fuel (Generator):", f"\u20a6{m['Fuel Generator']:,.0f}")
-            st.write("Fuel (Delivery bikes):", f"\u20a6{m['Fuel Delivery Bikes']:,.0f}")
-            st.write("Cost Status:", m["Cost Status"])
+        gp = m["Gross Profit"]
+        gm = m["Gross Margin %"]
+        np_ = m["Net Profit"]
+        nm = m["Net Margin %"]
+        locked_reason = "Locked until 95% cost coverage"
+        filter_reason = "Blank: Category, Payment, or Daypart filter active"
+        kpi_grid([
+            {"label": "Cost Coverage %", "value": f"{m['Cost Coverage %']:.2%}",
+             "caption": "target 95.00%", "tone": "accent"},
+            {"label": "COGS (costed items only)", "value": f"\u20a6{m['COGS']:,.0f}"},
+            {"label": "Gross Profit",
+             "value": f"\u20a6{gp:,.0f}" if gp is not None else "\u2014",
+             "caption": None if gp is not None else locked_reason,
+             "tone": ("positive" if gp >= 0 else "negative") if gp is not None else None},
+            {"label": "Gross Margin %",
+             "value": f"{gm:.1%}" if gm is not None else "\u2014",
+             "caption": None if gm is not None else locked_reason},
+            {"label": "OPEX", "value": f"\u20a6{m['OPEX']:,.0f}"},
+            {"label": "OPEX %", "value": f"{m['OPEX %']:.1%}" if m["OPEX %"] is not None else "\u2014"},
+            {"label": "After OPEX, before food cost", "value": f"\u20a6{m['After OPEX, before food cost']:,.0f}"},
+            {"label": "Net Profit",
+             "value": f"\u20a6{np_:,.0f}" if np_ is not None else "\u2014",
+             "caption": None if np_ is not None else (filter_reason if ctx.blocks_net_profit() else locked_reason),
+             "tone": ("positive" if np_ >= 0 else "negative") if np_ is not None else None},
+            {"label": "Net Margin %",
+             "value": f"{nm:.1%}" if nm is not None else "\u2014",
+             "caption": None if nm is not None else (filter_reason if ctx.blocks_net_profit() else locked_reason)},
+            {"label": "Fuel (Generator)", "value": f"\u20a6{m['Fuel Generator']:,.0f}"},
+            {"label": "Fuel (Delivery bikes)", "value": f"\u20a6{m['Fuel Delivery Bikes']:,.0f}"},
+            {"label": "Cost Status", "value": m["Cost Status"], "small": True},
+        ], columns=4)
         r = st.columns(2)
         with r[0]:
             pl = pnl_breakdown(fdf, ex, ctx)
@@ -947,9 +956,20 @@ def render_upload_flow():
             if st.button("Skip item costs"):
                 st.rerun()
         st.markdown("#### Expenses (rent, salaries, fuel, ...)", unsafe_allow_html=True)
-        st.caption("Add expenses one at a time. Each one appears in the table below; repeat to add more.", unsafe_allow_html=True)
+        st.caption("Add expenses one at a time. Each one appears below; hover a row to remove it.", unsafe_allow_html=True)
         months = sorted(ss.uploaded_df["month_label"].unique()) if "month_label" in ss.uploaded_df.columns else []
         ss.setdefault("expenses", [])
+
+        def sync_uploaded_expenses():
+            month_dates = (ss.uploaded_df.groupby("month_label")["date"].min().to_dict()
+                           if "month_label" in ss.uploaded_df.columns else {})
+            rows = []
+            for item in ss.expenses:
+                for mth in months:
+                    rows.append({"date": month_dates.get(mth), "amount": item["amount"], "spread": "month",
+                                 "category": item["category"], "detail": item["name"]})
+            ss.uploaded_ex = pd.DataFrame(rows) if rows else None
+
         with st.form("expense_form", clear_on_submit=True):
             e_name = st.text_input("Expense name", placeholder="e.g. Salary, Fuel, Rent")
             e_cat = st.selectbox("Category", CATEGORIES)
@@ -958,39 +978,35 @@ def render_upload_flow():
         if add:
             if e_name.strip():
                 ss.expenses.append({"name": e_name.strip(), "category": e_cat, "amount": float(e_amt)})
-                rows = []
-                for item in ss.expenses:
-                    for mth in months:
-                        rows.append({"date": ss.uploaded_df[ss.uploaded_df["month_label"] == mth]["date"].min(),
-                                     "amount": item["amount"], "spread": "month",
-                                     "category": item["category"], "detail": item["name"]})
-                if rows:
-                    ss.uploaded_ex = pd.DataFrame(rows)
+                sync_uploaded_expenses()
                 st.rerun()
             else:
                 st.warning("Enter an expense name first.")
         if ss.expenses:
-            st.markdown("**Expense table**")
-            st.dataframe(pd.DataFrame([{"Expense": e["name"], "Category": e["category"], "Amount": e["amount"]} for e in ss.expenses]),
-                         width="stretch", hide_index=True)
-            labels = [f"{i}: {e['name']} ({e['category']})" for i, e in enumerate(ss.expenses)]
-            rc1, rc2 = st.columns([4, 1])
-            with rc1:
-                pick = st.selectbox("Remove an expense", ["\u2014"] + labels, key="exp_remove_pick")
-            with rc2:
-                st.write("")
-                if st.button("Remove") and pick != "\u2014":
-                    idx = int(pick.split(":")[0])
-                    ss.expenses.pop(idx)
-                    rows = []
-                    for item in ss.expenses:
-                        for mth in months:
-                            rows.append({"date": ss.uploaded_df[ss.uploaded_df["month_label"] == mth]["date"].min(),
-                                         "amount": item["amount"], "spread": "month",
-                                         "category": item["category"], "detail": item["name"]})
-                    if rows:
-                        ss.uploaded_ex = pd.DataFrame(rows)
-                    st.rerun()
+            with st.container(key="expense_table"):
+                hc = st.columns([4.2, 2.4, 1.6, 0.55])
+                with hc[0]:
+                    st.markdown('<div class="expense-head">Expense</div>', unsafe_allow_html=True)
+                with hc[1]:
+                    st.markdown('<div class="expense-head">Category</div>', unsafe_allow_html=True)
+                with hc[2]:
+                    st.markdown('<div class="expense-head expense-amount">Amount</div>', unsafe_allow_html=True)
+                for i, item in enumerate(ss.expenses):
+                    with st.container(key=f"expense_row_{i}"):
+                        rc = st.columns([4.2, 2.4, 1.6, 0.55])
+                        with rc[0]:
+                            st.markdown(f'<div class="expense-cell">{html.escape(item["name"])}</div>', unsafe_allow_html=True)
+                        with rc[1]:
+                            st.markdown(f'<div class="expense-cell expense-cat">{html.escape(item["category"])}</div>', unsafe_allow_html=True)
+                        with rc[2]:
+                            st.markdown(f'<div class="expense-cell expense-amount">\u20a6{item["amount"]:,.0f}</div>', unsafe_allow_html=True)
+                        with rc[3]:
+                            if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
+                                ss.expenses.pop(i)
+                                sync_uploaded_expenses()
+                                st.rerun()
+        else:
+            st.caption("No expenses added yet.")
         if st.button("Continue to dashboard", type="primary"):
             ss.step = 3
             ss.begun = True

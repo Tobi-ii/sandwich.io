@@ -3,7 +3,7 @@
 **Take your business apart. Understand what makes it work.**
 Restaurant intelligence, one layer at a time.
 
-This repository is the Phase 0 validation build: a Streamlit app that turns a restaurant's POS export, cost book and expense ledger into a six-page business intelligence dashboard with an honest 95% cost-coverage gate.
+This repository is the Phase 0 validation build: a Streamlit app that turns a restaurant's POS export, cost book and expense ledger into a six-tab business intelligence dashboard with an honest 95% cost-coverage gate.
 
 **Read `PRD.md` before writing code.** It defines the product, the 39 measures, the data contract, and the milestones that gate progress.
 
@@ -14,18 +14,39 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Item | Status |
 |---|---|
 | Product definition | Locked (PRD v1.0) |
-| 2024 baseline data | In `0_Inputs\PowerBI_Sales.csv` |
+| 2024 baseline data | Local `0_Inputs\PowerBI_Sales.csv` (git-ignored, not pushed) |
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
-| Code | Not started — begin at Milestone 0 |
+| Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload → review → costs → six-tab dashboard (`3_App\app.py`) |
+| Automated tests | `python -m pytest -q` → 6 passed |
+| Milestone evidence | `M0`, `M2`, `M3`, `M4`, `M5` folders exist but are incomplete or stale; **`M1` is missing** |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
+
+Demo login for the local build: **`Frainche`** / **`resturanttest`**.
+
+---
+
+## Milestone status (what is actually done)
+
+| Milestone | Status | Remaining work |
+|---|---|---|
+| M0 — Baseline | Evidence saved in `5_Handover\evidence\M0\baseline.txt`; values match `golden_2024.json` | None |
+| M1 — Ingestion/validation | Not complete | No `5_Handover\evidence\M1\`; 8 bad fixtures exist under `1_Scripts\tests\fixtures\`; capture happy-path timing, rejected-fixture output and re-upload evidence |
+| M2 — Metric parity | Partial | `metrics.py` implements the 39 measures, but evidence covers headline measures only; add 39/39 unit tests and a measure-by-measure parity table |
+| M3 — Costs/expenses/gate | Partial | Gate boundaries are evidenced; cost and expense edits are in-memory only; SQLite persistence and edit history are still missing |
+| M4 — Six pages/filters | Built, evidence stale | Six-tab dashboard and shared filters exist; `M4\pages.txt` still references the removed `3_App\pages\` layout; refresh KPI evidence |
+| M5 — Reporting/export | Partial | CSV downloads exist; the six-page PDF export is not implemented; `M5\export.txt` is stale |
+| M6 — Private rehearsal | Blocked | Needs explicit user approval and the private 2025/2026 files |
+| M7 — Owner pilot | Not started | Runs only after M6 passes |
+
+**Next up, in order:** M1 evidence → M2 full parity suite → M3 SQLite persistence → M5 PDF export → refresh M4/M5 evidence → M6 (with approval) → M7.
 
 ---
 
 ## First 30 minutes for a new agent
 
-1. Read `PRD.md` §0, §10, §11, §12, §15.
+1. Read `PRD.md` §10, §11, §12, §15.
 2. Read `0_Inputs\README.md` for the artifact inventory.
 3. Confirm Python works and dependencies install:
 
@@ -43,7 +64,7 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 
    Expected: `33222 99142030.0`
 
-5. Start **M0**: create `1_Scripts\schema.py`, load the CSV, and write the evidence file. Do not open a dashboard task first.
+5. Review `5_Handover\evidence\` and continue at the first incomplete gate — currently **M1**, then **M2**. Do not start a new dashboard feature before the evidence for the current gate exists.
 
 ---
 
@@ -51,41 +72,53 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 
 ```
 Sandwich\
-├── PRD.md                  the contract: scope, metrics, milestones, KPIs
-├── README.md               this file
-├── requirements.txt
-├── .gitignore
-├── 0_Inputs\               frozen inputs — do not edit
-│   ├── PowerBI_Sales.csv           2024 fact table (33,222 rows)
-│   ├── PowerBI_Calendar.csv        2024 calendar
-│   ├── golden_2024.json            baseline for parity tests
-│   ├── All_39_Measures_Reference.dax
-│   ├── PowerBI_Measures.dax        older 12-measure doc (superseded)
-│   ├── Fraiche_Cost_Tracker_2024.xlsx
-│   ├── flatten_pos_sales.py        QuickBooks flattener
-│   ├── build_powerbi.py            reference implementation
-│   └── paths_reference.py
-├── 1_Scripts\              pipeline, metrics, tests
-├── 2_Data\                 SQLite DB and uploads (git-ignored)
-├── 3_App\                  Streamlit application
-├── 4_Docs\                 export guide, user docs
-└── 5_Handover\             evidence, screenshots, pilot notes
+├─ PRD.md                  the contract: scope, metrics, milestones, KPIs
+├─ README.md               this file
+├─ requirements.txt
+├─ .gitignore
+├─ .streamlit\config.toml  Streamlit theme configuration
+├─ 0_Inputs\               frozen inputs — do not edit
+│  ├─ PowerBI_Sales.csv            2024 fact table (33,222 rows; git-ignored)
+│  ├─ PowerBI_Calendar.csv         2024 calendar
+│  ├─ golden_2024.json             baseline for parity tests
+│  ├─ All_39_Measures_Reference.dax
+│  ├─ PowerBI_Measures.dax         older 12-measure doc (superseded)
+│  ├─ Fraiche_Cost_Tracker_2024.xlsx
+│  ├─ flatten_pos_sales.py         QuickBooks flattener
+│  ├─ build_powerbi.py             reference implementation
+│  └─ paths_reference.py
+├─ 1_Scripts\              pipeline, metrics, tests
+│  ├─ schema.py            16-column contract and loader
+│  ├─ ingest.py            validation rules
+│  ├─ upload_checks.py     upload summary and data checks
+│  ├─ costs.py             cost book, coverage, gate helpers
+│  ├─ metrics.py           the 39 measures and chart helpers
+│  ├─ demo_data.py         deterministic synthetic demo dataset
+│  └─ tests\               test_metrics_gate.py, gen_fixtures.py, fixtures\ (8 bad CSVs)
+├─ 2_Data\                 SQLite DB and uploads (git-ignored)
+├─ 3_App\                  Streamlit application
+│  ├─ app.py               site shell, auth/checkout, upload flow, six-tab dashboard
+│  ├─ shared.py            sidebar filters and filter context
+│  ├─ theme.py             design tokens and CSS
+│  └─ ui_components.py     KPI cards, gate panel, charts, tables
+├─ 4_Docs\                 export guide, user docs
+└─ 5_Handover\             evidence, screenshots, pilot notes
 ```
 
 ---
 
 ## Build order (do not reorder)
 
-| Milestone | Deliverable | Gate |
-|---|---|---|
-| M0 | Schema + baseline loader | 8/8 baseline KPIs match |
-| M1 | Upload + validation UI | 8/8 bad files rejected with clear messages |
-| M2 | 39 measures + parity tests | 39/39 match the golden fixture |
-| M3 | Cost book + expenses + gate | Correct at 0/40/94.9/95/100% |
-| M4 | Six pages + filters | 3 testers answer each page's question |
-| M5 | PDF + CSV export | Values match the screen |
-| M6 | Private 2025/2026 rehearsal | No crash, no unexplained warning, 2024 still passes |
-| M7 | Owner pilot | 5–6 of the seven pilot KPIs |
+| Milestone | Deliverable | Gate | Status |
+|---|---|---|---|
+| M0 | Schema + baseline loader | 8/8 baseline KPIs match | Evidence saved |
+| M1 | Upload + validation UI | 8/8 bad files rejected with clear messages | Evidence missing |
+| M2 | 39 measures + parity tests | 39/39 match the golden fixture | Headline parity only |
+| M3 | Cost book + expenses + gate | Correct at 0/40/94.9/95/100% | Boundaries pass; persistence missing |
+| M4 | Six pages + filters | 3 testers answer each page's question | Built; evidence stale |
+| M5 | PDF + CSV export | Values match the screen | CSV only; PDF missing |
+| M6 | Private 2025/2026 rehearsal | No crash, no unexplained warning, 2024 still passes | Blocked |
+| M7 | Owner pilot | 5–6 of the seven pilot KPIs | Not started |
 
 Evidence for every gate goes in `5_Handover\evidence\Mx\`. A milestone without evidence is not complete.
 
@@ -135,17 +168,20 @@ Full values, including every breakdown, are in `0_Inputs\golden_2024.json`.
 - No Power BI installation required to run Sandwich
 - Currency: Nigerian naira (₦)
 
-Run the app once `3_App\app.py` exists:
+Run the app:
 
 ```powershell
-streamlit run 3_App\app.py
+python -m streamlit run 3_App\app.py
 ```
+
+Then open `http://localhost:8501`. The demo login is `Frainche` / `resturanttest`.
 
 ---
 
 ## Data handling
 
 - The 2024 dataset is the development baseline.
+- `0_Inputs\PowerBI_Sales.csv` is git-ignored and is not pushed to GitHub.
 - The client's 2025/2026 exports are **test data held privately by the user**. They are not part of this repository and must not be read, copied, or summarised unless the user asks in that session.
 - Any public portfolio material uses an anonymised dataset with the client name replaced by "Demo Restaurant".
 - `2_Data\` is git-ignored.
@@ -167,5 +203,7 @@ Before calling any task finished:
 ## Supporting documents
 
 - `PRD.md` — product requirements, metric dictionary, milestones, KPIs
+- `SANDWICH_PRODUCT_ROADMAP.md` — longer-term modules (CRM, marketing, groups) beyond Phase 0
+- `SANDWICH_UI_UX.md` — interface specification and design rules
 - `4_Docs\How_to_Export_Guide.md` — the owner-facing export instructions (draft)
 - `5_Handover\README.md` — what the pilot package will contain
