@@ -1,5 +1,5 @@
-import os, sys
-from dataclasses import dataclass, field
+import os
+import sys
 import pandas as pd
 import streamlit as st
 
@@ -7,6 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "1_Scripts"))
 from schema import load_sales, add_derived
 from costs import apply_costs
+from filters import FilterContext, apply_filters, filter_options
 
 
 @st.cache_data
@@ -18,81 +19,86 @@ def load_data():
     return df, ex
 
 
-@dataclass
-class FilterContext:
-    months: list = field(default_factory=list)
-    categories: list = field(default_factory=list)
-    payments: list = field(default_factory=list)
-    dayparts: list = field(default_factory=list)
-
-    @property
-    def active_count(self):
-        return sum(bool(v) for v in (self.months, self.categories, self.payments, self.dayparts))
-
-    def blocks_net_profit(self):
-        """Net Profit is blank when Category, Dish, Payment or Daypart filters are active."""
-        return bool(self.categories or self.payments or self.dayparts)
-
-    def blocking_labels(self):
-        out = []
-        if self.categories:
-            out.append("Category")
-        if self.payments:
-            out.append("Payment")
-        if self.dayparts:
-            out.append("Daypart")
-        return out
+def _reset_filter_keys(date_min=None, date_max=None):
+    for key in list(st.session_state.keys()):
+        if key.startswith("sel_") or key.startswith("filter_"):
+            del st.session_state[key]
 
 
-def _month_order(df):
-    if "month_start" in df.columns:
-        ordered = (df[["month_start", "month_label"]].drop_duplicates()
-                   .sort_values("month_start"))
-        return ordered["month_label"].tolist()
-    return sorted(df["month_label"].unique()) if "month_label" in df.columns else []
+def _state_context(options):
+    """Active filters from persisted widget state (for the expander label)."""
+    date_min, date_max = options["date_min"], options["date_max"]
+    picked = st.session_state.get("sel_DateRange", (date_min, date_max))
+    if isinstance(picked, (tuple, list)) and len(picked) == 2:
+        start, end = picked[0], picked[1]
+    elif isinstance(picked, (tuple, list)) and len(picked) == 1:
+        start = end = picked[0]
+    elif picked is not None and not isinstance(picked, (tuple, list)):
+        start = end = picked
+    else:
+        start, end = date_min, date_max
+    return FilterContext(
+        date_start=start if date_min is not None and start != date_min else None,
+        date_end=end if date_max is not None and end != date_max else None,
+        categories=list(st.session_state.get("sel_Categories", []) or []),
+        payments=list(st.session_state.get("sel_Payments", []) or []),
+        dayparts=list(st.session_state.get("sel_Dayparts", []) or []),
+        weekdays=list(st.session_state.get("sel_Weekdays", []) or []),
+    )
 
 
 def filters(df, expand=False):
-    """Render the persistent filter rail in the sidebar and return filtered df + context."""
-    st.sidebar.subheader("Filters")
-    months = _month_order(df)
-    cats = sorted(df["category"].dropna().unique())
-    payments = sorted(df["payment"].dropna().unique())
-    dayparts = sorted(df["daypart"].dropna().unique())
+    """Render the shared, collapsible filter panel and return filtered df + context (PRD FR-5)."""
+    options = filter_options(df)
+    date_min, date_max = options["date_min"], options["date_max"]
+    active_label = f"Filters \u00b7 {_state_context(options).active_count} active"
 
-    fields = [
-        ("Period", months, "sel_Period"),
-        ("Category", cats, "sel_Categories"),
-        ("Payment", payments, "sel_Payments"),
-        ("Daypart", dayparts, "sel_Dayparts"),
-    ]
+    with st.sidebar.expander(active_label, expanded=expand):
+        if date_min is not None and date_max is not None:
+            default_range = (date_min, date_max)
+            picked = st.date_input(
+                "Date range",
+                value=default_range,
+                min_value=date_min,
+                max_value=date_max,
+                key="sel_DateRange",
+            )
+            if isinstance(picked, (tuple, list)) and len(picked) == 2:
+                range_start, range_end = picked[0], picked[1]
+            elif isinstance(picked, (tuple, list)) and len(picked) == 1:
+                range_start = range_end = picked[0]
+            elif picked is not None and not isinstance(picked, (tuple, list)):
+                range_start = range_end = picked
+            else:
+                range_start, range_end = date_min, date_max
+        else:
+            range_start, range_end = None, None
 
-    with st.sidebar.container():
-        for label, vals, key in fields:
-            st.multiselect(label, vals, key=key)
+        st.multiselect("Category", options["categories"], key="sel_Categories")
+        st.multiselect("Payment", options["payments"], key="sel_Payments")
+        st.multiselect("Daypart", options["dayparts"], key="sel_Dayparts")
+        st.multiselect("Weekday", options["weekdays"], key="sel_Weekdays")
 
-        sel = {key: st.session_state.get(key) or [] for _, _, key in fields}
-        active = sum(bool(v) for v in sel.values())
-        st.caption(f"Filters \u00b7 {active} active")
-        if st.button("Clear filters", use_container_width=True):
-            for _, _, key in fields:
-                st.session_state[key] = []
-            st.rerun()
+        sel_categories = st.session_state.get("sel_Categories") or []
+        sel_payments = st.session_state.get("sel_Payments") or []
+        sel_dayparts = st.session_state.get("sel_Dayparts") or []
+        sel_weekdays = st.session_state.get("sel_Weekdays") or []
 
-    ctx = FilterContext(
-        months=sel["sel_Period"],
-        categories=sel["sel_Categories"],
-        payments=sel["sel_Payments"],
-        dayparts=sel["sel_Dayparts"],
-    )
+        active_start = range_start if date_min is not None and range_start != date_min else None
+        active_end = range_end if date_max is not None and range_end != date_max else None
+        ctx = FilterContext(
+            date_start=active_start,
+            date_end=active_end,
+            categories=list(sel_categories),
+            payments=list(sel_payments),
+            dayparts=list(sel_dayparts),
+            weekdays=list(sel_weekdays),
+        )
+        st.button(
+            "Clear filters",
+            use_container_width=True,
+            on_click=_reset_filter_keys,
+        )
 
-    fdf = df
-    if ctx.months:
-        fdf = fdf[fdf["month_label"].isin(ctx.months)]
-    if ctx.categories:
-        fdf = fdf[fdf["category"].isin(ctx.categories)]
-    if ctx.payments:
-        fdf = fdf[fdf["payment"].isin(ctx.payments)]
-    if ctx.dayparts:
-        fdf = fdf[fdf["daypart"].isin(ctx.dayparts)]
+    fdf = apply_filters(df, ctx)
     return fdf, ctx

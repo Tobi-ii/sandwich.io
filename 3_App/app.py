@@ -1,21 +1,26 @@
 import os, sys, hashlib, hmac, html
 import pandas as pd
 import streamlit as st
-import plotly.graph_objects as go
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "1_Scripts"))
 
 from ingest import validate as _validate, same_period
-from metrics import (
-    all_measures, cost_coverage_detail,
-    revenue_by_month, revenue_by_daypart, units_by_dish,
-    gross_profit_by_dish, avg_ticket_by_payment, opex_by_category,
-    pnl_breakdown,
+from metrics import all_measures, revenue_by_month, cost_coverage_detail
+from dashboard import (
+    overview_data, sales_data, menu_data, customers_data,
+    operations_data, profitability_data,
+)
+from ui_components import (
+    empty_state, kpi_grid, gate_panel, chart_card, chart_empty,
+    table_card, page_question, peak_figure, heatmap_figure,
 )
 from upload_checks import analyse_bytes, add_blocking_checks
 from theme import CSS, COLORS
 from demo_data import build_demo_data
+from sqlite_store import SqliteStore
+import costs as costs_lib
+import expenses as expenses_lib
 
 st.set_page_config(page_title="Sandwich", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
@@ -47,6 +52,56 @@ ss.setdefault("billing_period", "Monthly")
 
 SOURCE_SYSTEMS = {"QuickBooks POS": "quickbooks"}
 CATEGORIES = ["Salaries & Wages", "Rent & Property", "Utilities", "Fuel", "Miscellaneous"]
+DB_PATH = os.environ.get("SANDWICH_DB") or os.path.join(ROOT, "2_Data", "sandwich.db")
+
+
+def get_store():
+    """Open the local persistence adapter (SQLite in Phase 0)."""
+    return SqliteStore(DB_PATH)
+
+
+def _expense_records(expenses_df):
+    """Convert a stored/list expense DataFrame into UI records."""
+    records = []
+    if expenses_df is None:
+        return records
+    for _, row in expenses_df.iterrows():
+        raw_amount = row.get("amount")
+        try:
+            amount = None if pd.isna(raw_amount) else float(raw_amount)
+        except (TypeError, ValueError):
+            amount = None
+        raw_date = row.get("date")
+        try:
+            when = None if pd.isna(raw_date) else pd.Timestamp(raw_date).date()
+        except (TypeError, ValueError):
+            when = None
+        raw_id = row.get("id")
+        records.append({
+            "id": int(raw_id) if raw_id is not None and pd.notna(raw_id) else None,
+            "name": "" if pd.isna(row.get("detail", "")) else str(row.get("detail") or ""),
+            "category": "" if pd.isna(row.get("category", "")) else str(row.get("category") or ""),
+            "amount": amount,
+            "date": when,
+            "spread": "day" if pd.isna(row.get("spread", "day")) else str(row.get("spread") or "day"),
+            "note": "" if pd.isna(row.get("note", "")) else str(row.get("note") or ""),
+        })
+    return records
+
+
+def _expense_frame(records):
+    """Build the expense ledger frame consumed by metrics/expenses."""
+    rows = []
+    for item in records:
+        rows.append({
+            "date": item.get("date"),
+            "category": item.get("category") or CATEGORIES[0],
+            "detail": item.get("name") or item.get("detail") or "",
+            "amount": item.get("amount"),
+            "spread": item.get("spread") or "day",
+            "note": item.get("note") or "",
+        })
+    return pd.DataFrame(rows) if rows else None
 
 PLANS = {
     "Starter": {
@@ -169,35 +224,6 @@ def site_footer():
         )
 
 
-def peak_fig(series, horizontal=False, height=None):
-    """One-colour bar chart with the peak bar highlighted in toast orange."""
-    if series is None or (hasattr(series, "empty") and series.empty):
-        return None
-    peak = series.idxmax()
-    colors = ["#F5C08C" if k != peak else COLORS["accent"] for k in series.index]
-    if horizontal:
-        fig = go.Figure(go.Bar(y=list(series.index), x=list(series.values),
-                               orientation="h", marker_color=colors,
-                               hovertemplate="%{y}: %{x:,.0f}<extra></extra>"))
-        fig.update_yaxes(autorange="reversed")
-    else:
-        fig = go.Figure(go.Bar(x=list(series.index), y=list(series.values),
-                               marker_color=colors,
-                               hovertemplate="%{x}: %{y:,.0f}<extra></extra>"))
-    fig.update_layout(
-        showlegend=False,
-        font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=11),
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
-        margin=dict(l=8, r=8, t=8, b=8),
-        height=height,
-        bargap=0.42,
-    )
-    fig.update_xaxes(showgrid=False, zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
-    fig.update_yaxes(gridcolor="#F1F3F5", zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
-    return fig
-
-
 STEPS = ["Upload", "Review data", "Add costs", "Explore"]
 
 
@@ -227,6 +253,7 @@ def _accept_upload(raw, name, h, period=None):
     ss.uploaded_df = None
     ss.uploaded_ex = None
     ss.expenses = []
+    ss.pending_cost_save = None
     ss.reupload_open = False
     clear_filters()
 
@@ -317,7 +344,7 @@ def render_home():
                         unsafe_allow_html=True,
                     )
             st.markdown('<p class="preview-chart-label">Revenue by month</p>', unsafe_allow_html=True)
-            fig = peak_fig(monthly, height=235)
+            fig = peak_figure(monthly, height=235)
             if fig is not None:
                 fig.update_layout(margin=dict(l=6, r=6, t=6, b=6))
                 st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="home_preview_chart")
@@ -568,217 +595,329 @@ def render_dashboard(df, ex, demo=False):
         _render_dashboard_body(df, ex, demo)
 
 
+def _money(value):
+    return f"\u20a6{value:,.0f}"
+
+
+def _bar_card(title, series, horizontal=False, height=240, empty_message="No data for the current filters."):
+    if series is None or len(series) == 0 or series.dropna().empty or float(series.abs().sum()) == 0:
+        chart_empty(title, empty_message)
+        return
+    chart_card(title, peak_figure(series, horizontal=horizontal), height=height)
+
+
+def _hist_card(title, distribution):
+    if distribution is None or distribution.empty or distribution["receipts"].sum() == 0:
+        chart_empty(title, "No receipts for the current filters.")
+        return
+    series = distribution.set_index("label")["receipts"]
+    fig = peak_figure(series, height=250)
+    fig.update_xaxes(tickangle=-28, tickfont=dict(size=9))
+    chart_card(title, fig, height=250)
+
+
+def _heatmap_card(title, matrix):
+    if matrix is None or matrix.empty or matrix.to_numpy().sum() == 0:
+        chart_empty(title, "No trading hours for the current filters.")
+        return
+    chart_card(title, heatmap_figure(matrix, height=250), height=250)
+
+
+def _hour_label(hour):
+    hour = int(hour)
+    if hour < 12:
+        return f"{hour}am"
+    if hour == 12:
+        return "12pm"
+    return f"{hour - 12}pm"
+
+
+def _top_dishes_table(top_dishes):
+    columns = ["Menu Rank", "Dish", "Category", "Menu Income"]
+    if top_dishes is None or top_dishes.empty:
+        return pd.DataFrame(columns=columns)
+    return pd.DataFrame({
+        "Menu Rank": top_dishes["Menu Rank"].astype(int),
+        "Dish": top_dishes["Dish"],
+        "Category": top_dishes["Category"],
+        "Menu Income": top_dishes["Menu Income"].map(_money),
+    }, columns=columns)
+
+
+def _render_overview_page(fdf, ex, ctx, m):
+    data = overview_data(fdf, ex, ctx, measures=m)
+    cov = data["coverage"]
+    page_question("How is the restaurant performing?")
+    kpi_grid([
+        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
+        {"label": "Receipts", "value": f"{m['Receipts']:,}"},
+        {"label": "Avg Ticket", "value": _money(m["Avg Ticket"]) if m["Avg Ticket"] is not None else "\u2014"},
+        {"label": "Revenue per Trading Day",
+         "value": _money(m["Revenue per Trading Day"]) if m["Revenue per Trading Day"] else "\u2014"},
+        {"label": "Cost Status", "value": m["Cost Status"], "small": True},
+    ], columns=5)
+    gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
+    r = st.columns([1.35, 1.0])
+    with r[0]:
+        _bar_card("Revenue per trading day by month", data["revenue_by_month"], height=250)
+    with r[1]:
+        _bar_card("Revenue by category (top 6 + Other)", data["revenue_by_category"], horizontal=True, height=250)
+    r2 = st.columns([1.0, 1.25])
+    with r2[0]:
+        _bar_card("Revenue by payment", data["revenue_by_payment"], horizontal=True, height=250)
+    with r2[1]:
+        table_card(
+            "Top 8 dishes by Menu Income",
+            _top_dishes_table(data["top_dishes"]),
+            "Ranked globally by Menu Income; Revenue is sales before discounts.",
+        )
+    st.caption("Sales before discounts.")
+
+
+def _render_sales_page(fdf, ex, ctx, m):
+    data = sales_data(fdf, ex, ctx, measures=m)
+    page_question("Where is revenue coming from?")
+    kpi_grid([
+        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
+        {"label": "Units Sold", "value": f"{m['Units Sold']:,.0f}"},
+        {"label": "Avg Selling Price",
+         "value": _money(data["avg_selling_price"]) if data["avg_selling_price"] is not None else "\u2014"},
+    ], columns=3)
+    r = st.columns(2)
+    with r[0]:
+        _bar_card("Revenue by category", data["revenue_by_category"], horizontal=True, height=250)
+    with r[1]:
+        _bar_card("Revenue by dish (top 8)", data["revenue_by_dish"], horizontal=True, height=250)
+    r2 = st.columns(2)
+    with r2[0]:
+        _bar_card("Revenue by payment", data["revenue_by_payment"], horizontal=True, height=240)
+        cash = m["Cash Share"]
+        st.caption(f"Cash Share: {cash:.1%}" if cash is not None else "Cash Share: \u2014")
+    with r2[1]:
+        _bar_card("Revenue by daypart", data["revenue_by_daypart"], horizontal=True, height=240)
+    matrix = data["category_payment_matrix"]
+    if matrix is None or matrix.empty:
+        formatted_matrix = pd.DataFrame()
+    else:
+        formatted_matrix = matrix.reset_index().rename(columns={"category": "Category"})
+        for col in formatted_matrix.columns:
+            if col != "Category":
+                formatted_matrix[col] = formatted_matrix[col].map(_money)
+    table_card("Category \u00d7 payment revenue matrix", formatted_matrix, "Revenue in \u20a6.")
+
+
+def _render_menu_page(fdf, ex, ctx, m):
+    data = menu_data(fdf, ex, ctx, measures=m)
+    page_question("Which products are performing?")
+    kpi_grid([
+        {"label": "Menu Income", "value": _money(m["Menu Income"]), "tone": "accent"},
+        {"label": "Menu Units", "value": f"{m['Menu Units']:,.0f}"},
+        {"label": "Avg Menu Price",
+         "value": _money(m["Avg Menu Price"]) if m["Avg Menu Price"] is not None else "\u2014"},
+        {"label": "Menu Share",
+         "value": f"{m['Menu Share']:.1%}" if m["Menu Share"] is not None else "\u2014"},
+    ], columns=4)
+    r = st.columns(2)
+    with r[0]:
+        _bar_card("Top 8 dishes by Menu Income", data["top_income_series"], horizontal=True, height=250)
+    with r[1]:
+        _bar_card("Top 8 dishes by units", data["top_by_units"], horizontal=True, height=250)
+
+    ranked = data["ranked_menu"]
+    if ranked is None or ranked.empty:
+        display = pd.DataFrame(
+            columns=["Menu Rank", "Dish", "Category", "Menu Income", "Menu Units", "Avg Menu Price", "Menu Share"]
+        )
+        ranked_csv = ranked if ranked is not None else pd.DataFrame()
+    else:
+        top25 = ranked.head(25)
+        display = pd.DataFrame({
+            "Menu Rank": top25["Menu Rank"].astype(int).astype(str),
+            "Dish": top25["Dish"],
+            "Category": top25["Category"],
+            "Menu Income": top25["Menu Income"].map(_money),
+            "Menu Units": top25["Menu Units"].map(lambda v: f"{v:,.0f}"),
+            "Avg Menu Price": top25["Avg Menu Price"].map(lambda v: _money(v) if pd.notna(v) else "\u2014"),
+            "Menu Share": top25["Menu Share"].map(lambda v: f"{v:.1%}"),
+        })
+        total_row = pd.DataFrame([{
+            "Menu Rank": "",
+            "Dish": "Total",
+            "Category": "",
+            "Menu Income": _money(m["Menu Income"]),
+            "Menu Units": f"{m['Menu Units']:,.0f}",
+            "Avg Menu Price": _money(m["Avg Menu Price"]) if m["Avg Menu Price"] is not None else "\u2014",
+            "Menu Share": f"{data['menu_share_total']:.1%}",
+        }])
+        display = pd.concat([display, total_row], ignore_index=True)
+        ranked_csv = ranked
+    table_card(
+        "Ranked menu \u2014 top 25",
+        display,
+        f"Showing top {min(25, len(ranked))} of {len(ranked)} dishes; the full ranked menu is available as CSV.",
+    )
+    if not ranked_csv.empty:
+        st.download_button(
+            "Download ranked menu CSV",
+            ranked_csv.to_csv(index=False).encode("utf-8-sig"),
+            file_name="sandwich_ranked_menu.csv",
+            mime="text/csv",
+            key="download_ranked_menu",
+        )
+
+
+def _render_customers_page(fdf, ex, ctx, m):
+    data = customers_data(fdf, ex, ctx, measures=m)
+    page_question("Who is buying?")
+    kpi_grid([
+        {"label": "Receipts", "value": f"{m['Receipts']:,}", "tone": "accent"},
+        {"label": "Avg Ticket", "value": _money(m["Avg Ticket"]) if m["Avg Ticket"] is not None else "\u2014"},
+        {"label": "Items per Receipt",
+         "value": f"{data['items_per_receipt']:.2f}" if data["items_per_receipt"] is not None else "\u2014"},
+        {"label": "Menu Items per Receipt",
+         "value": f"{m['Menu Items per Receipt']:.2f}" if m["Menu Items per Receipt"] is not None else "\u2014"},
+    ], columns=4)
+    r = st.columns(2)
+    with r[0]:
+        _bar_card("Receipts by payment", data["receipts_by_payment"], horizontal=True, height=240)
+    with r[1]:
+        _bar_card("Average ticket by daypart", data["avg_ticket_by_daypart"], horizontal=True, height=240)
+    _hist_card("Ticket distribution (10 bins)", data["ticket_distribution"])
+    st.caption("No customer identity exists in the data; this page describes baskets, not people.")
+
+
+def _render_operations_page(fdf, ex, ctx, m):
+    data = operations_data(fdf, ex, ctx, measures=m)
+    page_question("When and how is the restaurant operating?")
+    kpi_grid([
+        {"label": "Trading Days", "value": f"{m['Trading Days']:,}", "tone": "accent"},
+        {"label": "Best Weekday", "value": m["Best Weekday"] or "\u2014"},
+        {"label": "Peak Hour", "value": m["Peak Hour"] or "\u2014"},
+    ], columns=3)
+    r = st.columns(2)
+    with r[0]:
+        _bar_card("Revenue per trading day by weekday", data["weekday_per_trading_day"], height=240)
+    with r[1]:
+        hour_series = data["revenue_by_hour"].copy()
+        hour_series.index = [_hour_label(h) for h in hour_series.index]
+        _bar_card("Revenue by hour (08:00\u201322:00)", hour_series, height=240)
+        outside = data["outside_hours"]
+        st.caption(
+            f"{outside['lines']:,} line(s) outside 08:00\u201322:00 excluded from the hour chart "
+            f"(\u20a6{outside['revenue']:,.0f})."
+        )
+    _heatmap_card("Revenue by weekday and hour", data["weekday_hour_heatmap"])
+    summary = data["daypart_summary"].copy()
+    if not summary.empty:
+        summary["Revenue"] = summary["Revenue"].map(_money)
+        summary["Receipts"] = summary["Receipts"].map(lambda v: f"{int(v):,}")
+        summary["Avg Ticket"] = summary["Avg Ticket"].map(
+            lambda v: _money(v) if pd.notna(v) else "\u2014"
+        )
+    table_card("Daypart summary", summary, "Revenue, receipts and average ticket by daypart.")
+
+
+def _format_pnl_table(pl):
+    columns = ["Month", "Revenue", "COGS", "Gross Profit", "OPEX", "Net Profit"]
+    if pl is None or pl.empty:
+        return pd.DataFrame(columns=columns)
+    def cell(value):
+        return "\u2014" if value is None or pd.isna(value) else _money(value)
+    return pd.DataFrame({
+        "Month": pl["Month"],
+        "Revenue": pl["Revenue"].map(_money),
+        "COGS": pl["COGS"].map(cell),
+        "Gross Profit": pl["Gross Profit"].map(cell),
+        "OPEX": pl["OPEX"].map(_money),
+        "Net Profit": pl["Net Profit"].map(cell),
+    }, columns=columns)
+
+
+def _render_profitability_page(fdf, ex, ctx, m):
+    data = profitability_data(fdf, ex, ctx, measures=m)
+    cov = data["coverage"]
+    page_question("How much is the business actually making?")
+    gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
+    gp = m["Gross Profit"]
+    net = m["Net Profit"]
+    gm = m["Gross Margin %"]
+    nm = m["Net Margin %"]
+    locked_reason = "Locked until 95.00% cost coverage"
+    net_reason = (
+        "Blank: Category, Payment, or Daypart filter active"
+        if ctx.blocks_net_profit() else locked_reason
+    )
+    kpi_grid([
+        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
+        {"label": "OPEX", "value": _money(m["OPEX"])},
+        {"label": "After OPEX, before food cost", "value": _money(m["After OPEX, before food cost"])},
+        {"label": "Cost Coverage %", "value": f"{m['Cost Coverage %']:.2%}", "caption": "target 95.00%"},
+        {"label": "Gross Profit",
+         "value": _money(gp) if gp is not None else "\u2014",
+         "caption": None if gp is not None else locked_reason,
+         "tone": ("positive" if gp >= 0 else "negative") if gp is not None else None},
+        {"label": "Gross Margin %",
+         "value": f"{gm:.1%}" if gm is not None else "\u2014",
+         "caption": None if gm is not None else locked_reason},
+        {"label": "Net Profit",
+         "value": _money(net) if net is not None else "\u2014",
+         "caption": None if net is not None else net_reason,
+         "tone": ("positive" if net >= 0 else "negative") if net is not None else None},
+        {"label": "Net Margin %",
+         "value": f"{nm:.1%}" if nm is not None else "\u2014",
+         "caption": None if nm is not None else net_reason},
+        {"label": "Cost Status", "value": m["Cost Status"], "small": True},
+    ], columns=4)
+
+    pnl_table = data["pnl_by_month"]
+    pnl_caption = "Gated cells below 95.00% cost coverage render as \u2014."
+    if ctx.blocks_net_profit():
+        pnl_caption += " Net Profit is blank: Category, Payment, or Daypart filter active."
+    table_card("P&L by month", _format_pnl_table(pnl_table), pnl_caption)
+
+    r = st.columns(2)
+    with r[0]:
+        net_series = data["net_profit_by_month"]
+        if net_series is not None:
+            _bar_card("Net profit by month", net_series, height=250)
+        elif cov["coverage"] < 0.95:
+            chart_empty("Net profit by month", "Locked until cost coverage reaches 95.00%.")
+        else:
+            chart_empty("Net profit by month", "Net Profit is blank: Category, Payment, or Daypart filter active.")
+    with r[1]:
+        _bar_card(
+            "OPEX by category",
+            data["opex_by_category"],
+            horizontal=True,
+            height=250,
+            empty_message="No operating expenses recorded for the selected period.",
+        )
+
+
 def _render_dashboard_body(df, ex, demo=False):
     from shared import filters
-    from ui_components import empty_state, kpi_card, kpi_grid, gate_panel, locked_metric, chart_card, scroll_table
 
     fdf, ctx = filters(df)
     if fdf.empty:
-        empty_state("No data available", "There is no data to display for the current filters. Adjust or clear the filters.")
+        empty_state(
+            "No data available",
+            "There is no data to display for the current filters. Adjust or clear the filters.",
+        )
         st.stop()
-    cov = cost_coverage_detail(fdf)
     m = all_measures(fdf, ex, ctx)
-    tabs = st.tabs(["Overview", "Sales", "Menu & Dishes", "Trading Hours", "Payments", "Profit & P&L"])
-
-    def bar_peak(series, title="", horizontal=False):
-        return peak_fig(series, horizontal=horizontal)
-
+    tabs = st.tabs(["Overview", "Sales", "Menu", "Customers", "Operations", "Profitability"])
     with tabs[0]:
-        c1, c2, c3, c4, c5 = st.columns(5)
-        with c1: kpi_card("Revenue", f"\u20a6{m['Revenue']:,.0f}", tone="accent")
-        with c2: kpi_card("Receipts", f"{m['Receipts']:,}")
-        with c3: kpi_card("Avg Ticket", f"\u20a6{m['Avg Ticket']:,.0f}" if m['Avg Ticket'] else "-")
-        with c4: kpi_card("Units", f"{m['Units Sold']:,.0f}")
-        with c5: kpi_card("Items", f"{m['Menu Dishes']:,}")
-        c1b, c2b, c3b, c4b = st.columns(4)
-        with c1b:
-            if m["Gross Margin %"] is not None:
-                kpi_card("Gross Margin %", f"{m['Gross Margin %']:.1%}")
-            else:
-                kpi_card("Gross Margin %", "\u2014", "Locked until 95% cost coverage")
-        with c2b:
-            if m["Net Profit"] is not None:
-                tone = "positive" if m["Net Profit"] >= 0 else "negative"
-                kpi_card("Net Profit (after Opex)", f"\u20a6{m['Net Profit']:,.0f}", tone=tone)
-            else:
-                np_reason = ("Blank: Category, Payment, or Daypart filter active"
-                             if ctx.blocks_net_profit() else "Locked until 95% cost coverage")
-                kpi_card("Net Profit (after Opex)", "\u2014", np_reason)
-        with c3b:
-            top = m["Top Dish"] or "\u2014"
-            kpi_card("Top Dish", top)
-        with c4b:
-            peak = m["Peak Hour"] or "\u2014"
-            kpi_card("Peak Hour", peak)
-        gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
-        chart_card("Revenue by Month", bar_peak(revenue_by_month(fdf)), height=214)
-        r1 = st.columns([1.3, 1.0])
-        with r1[0]:
-            cat = fdf[fdf["category"] != "Packaging & Fees"].groupby("category")["line_total"].sum().sort_values(ascending=False).head(6)
-            chart_card("Menu income by category (top 6)", bar_peak(cat, horizontal=True), height=214)
-        with r1[1]:
-            rptd = (fdf.groupby("month_start")["line_total"].sum()
-                    / fdf.groupby("month_start")["date"].nunique()).sort_index()
-            chart_card("Average revenue per trading day, by month", bar_peak(rptd), height=214)
-        r2 = st.columns([0.9, 1.35, 0.85])
-        with r2[0]:
-            pay = fdf.groupby("payment")["line_total"].sum()
-            chart_card("Revenue by payment", bar_peak(pay, horizontal=True), height=254)
-        with r2[1]:
-            topd = fdf[fdf["category"] != "Packaging & Fees"].groupby("dish")["line_total"].sum().sort_values(ascending=False).head(8)
-            chart_card("Top 8 dishes by revenue", bar_peak(topd, horizontal=True), height=254)
-        with r2[2]:
-            with st.container(key="card_facts"):
-                st.markdown('<div class="chart-title">Highlights</div>', unsafe_allow_html=True)
-                st.markdown(
-                    '<div class="fact-list">'
-                    f'<div class="fact-row"><span>Top dish</span><b>{m["Top Dish"]}</b></div>'
-                    f'<div class="fact-row"><span>Best day</span><b>{m["Best Weekday"]}</b></div>'
-                    f'<div class="fact-row"><span>Peak hour</span><b>{m["Peak Hour"]}</b></div>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
-        st.download_button("Download filtered CSV", fdf.to_csv(index=False).encode("utf-8"), "sandwich_filtered.csv", "text/csv")
-
+        _render_overview_page(fdf, ex, ctx, m)
     with tabs[1]:
-        c1, c2, c3 = st.columns(3)
-        with c1: kpi_card("Revenue", f"\u20a6{m['Revenue']:,.0f}", tone="accent")
-        with c2: kpi_card("Units Sold", f"{m['Units Sold']:,.0f}")
-        with c3: kpi_card("Avg Selling Price", f"\u20a6{m['Revenue']/m['Units Sold']:.2f}" if m['Units Sold'] else "-")
-        st.write("Cash Share:", f"{m['Cash Share']:.1%}" if m['Cash Share'] is not None else "-")
-        r = st.columns(2)
-        with r[0]:
-            chart_card("Revenue by category", bar_peak(fdf.groupby("category")["line_total"].sum().sort_values(ascending=False), horizontal=True), height=250)
-        with r[1]:
-            chart_card("Revenue by dish (top 8)", bar_peak(fdf.groupby("dish")["line_total"].sum().sort_values(ascending=False).head(8), horizontal=True), height=250)
-        r2 = st.columns(2)
-        with r2[0]:
-            chart_card("Revenue by payment", bar_peak(fdf.groupby("payment")["line_total"].sum(), horizontal=True), height=230)
-        with r2[1]:
-            chart_card("Revenue by daypart", bar_peak(fdf.groupby("daypart")["line_total"].sum(), horizontal=True), height=230)
-
+        _render_sales_page(fdf, ex, ctx, m)
     with tabs[2]:
-        c1, c2, c3, c4, c5 = st.columns(5)
-        with c1: kpi_card("Menu Income", f"\u20a6{m['Menu Income']:,.0f}", tone="accent")
-        with c2: kpi_card("Menu Units", f"{m['Menu Units']:,.0f}")
-        with c3: kpi_card("Avg Menu Price", f"\u20a6{m['Avg Menu Price']:,.0f}" if m['Avg Menu Price'] else "-")
-        with c4: kpi_card("Menu Avg Ticket", f"\u20a6{m['Menu Avg Ticket']:,.0f}" if m['Menu Avg Ticket'] else "-")
-        with c5: kpi_card("Dishes Sold", f"{m['Menu Dishes']:,}")
-        mdf = fdf[(fdf["category"] != "Packaging & Fees") & (fdf["dish"] != "Takeaway")]
-        r = st.columns(2)
-        with r[0]:
-            chart_card("Top dishes by revenue", bar_peak(mdf.groupby("dish")["line_total"].sum().sort_values(ascending=False).head(6), horizontal=True), height=250)
-        with r[1]:
-            chart_card("Units Sold by Dish", bar_peak(units_by_dish(fdf), horizontal=True), height=250)
-        rg = st.columns(2)
-        with rg[0]:
-            gp_dish = gross_profit_by_dish(fdf)
-            if gp_dish is None:
-                with st.container(key="card_locked_gp"):
-                    st.markdown('<div class="chart-title">Gross Profit by Dish</div>', unsafe_allow_html=True)
-                    locked_metric("Gross Profit by Dish", "Locked until cost coverage reaches 95.00%.")
-            else:
-                chart_card("Gross Profit by Dish", bar_peak(gp_dish, horizontal=True), height=250)
-        st.subheader("All dishes - ranked by revenue")
-        agg = mdf.groupby("dish").agg(units=("qty", "sum"), revenue=("line_total", "sum")).sort_values("revenue", ascending=False)
-        total_rev = agg["revenue"].sum()
-        disp = agg.reset_index()
-        disp["Avg Price"] = [(r["revenue"] / r["units"]) if r["units"] else 0 for _, r in disp.iterrows()]
-        disp["Share"] = [(r["revenue"] / total_rev if total_rev else 0) for _, r in disp.iterrows()]
-        disp = disp.rename(columns={"units": "Units", "revenue": "Revenue"})
-        disp["Units"] = disp["Units"].astype(int)
-        disp["Revenue"] = disp["Revenue"].map(lambda v: f"\u20a6{v:,.0f}")
-        disp["Avg Price"] = disp["Avg Price"].map(lambda v: f"\u20a6{v:,.0f}")
-        disp["Share"] = disp["Share"].map(lambda v: f"{v:.2%}")
-        scroll_table(disp, height=260)
-
+        _render_menu_page(fdf, ex, ctx, m)
     with tabs[3]:
-        c1, c2 = st.columns(2)
-        with c1: kpi_card("Trading Days", f"{m['Trading Days']:,}")
-        with c2: kpi_card("Revenue / day", f"\u20a6{m['Revenue per Trading Day']:,.0f}" if m['Revenue per Trading Day'] else "-")
-        st.write("Best weekday:", m["Best Weekday"], "| Peak hour:", m["Peak Hour"])
-        pivot = fdf.pivot_table(index="weekday", columns="hour", values="receipt_key", aggfunc="nunique", fill_value=0)
-        days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        pivot = pivot.reindex([d for d in days if d in pivot.index])
-        fig = go.Figure(go.Heatmap(z=pivot.values, x=list(pivot.columns), y=list(pivot.index),
-                              colorscale=[[0, "#FFF7EF"], [0.5, "#F5C08C"], [1, "#E87500"]]))
-        fig.update_layout(font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=10),
-                          paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF")
-        chart_card("Receipts by weekday and hour", fig, height=206)
-        r = st.columns(2)
-        with r[0]:
-            wd = fdf.groupby("weekday")["line_total"].sum().sort_values(ascending=False)
-            chart_card("Revenue by weekday", bar_peak(wd, horizontal=True), height=200)
-        with r[1]:
-            hr = fdf.groupby("hour")["line_total"].sum()
-            chart_card("Revenue by hour", bar_peak(hr), height=200)
-        chart_card("Revenue by Daypart", bar_peak(revenue_by_daypart(fdf), horizontal=True), height=200)
-
+        _render_customers_page(fdf, ex, ctx, m)
     with tabs[4]:
-        st.write("Cash Share:", f"{m['Cash Share']:.1%}" if m['Cash Share'] is not None else "-")
-        c1, c2 = st.columns(2)
-        pay = fdf.groupby("payment")["line_total"].sum()
-        with c1:
-            chart_card("Revenue by Payment Method", bar_peak(pay, horizontal=True), height=230)
-        with c2:
-            chart_card("Avg Ticket by Payment Method", bar_peak(avg_ticket_by_payment(fdf), horizontal=True), height=230)
-        rows = ["| Payment | Revenue |", "|---|---:|"]
-        for p_, v in pay.items():
-            rows.append(f"| {p_} | \u20a6{v:,.0f} |")
-        st.markdown("\n".join(rows))
-
+        _render_operations_page(fdf, ex, ctx, m)
     with tabs[5]:
-        gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
-        gp = m["Gross Profit"]
-        gm = m["Gross Margin %"]
-        np_ = m["Net Profit"]
-        nm = m["Net Margin %"]
-        locked_reason = "Locked until 95% cost coverage"
-        filter_reason = "Blank: Category, Payment, or Daypart filter active"
-        kpi_grid([
-            {"label": "Cost Coverage %", "value": f"{m['Cost Coverage %']:.2%}",
-             "caption": "target 95.00%", "tone": "accent"},
-            {"label": "COGS (costed items only)", "value": f"\u20a6{m['COGS']:,.0f}"},
-            {"label": "Gross Profit",
-             "value": f"\u20a6{gp:,.0f}" if gp is not None else "\u2014",
-             "caption": None if gp is not None else locked_reason,
-             "tone": ("positive" if gp >= 0 else "negative") if gp is not None else None},
-            {"label": "Gross Margin %",
-             "value": f"{gm:.1%}" if gm is not None else "\u2014",
-             "caption": None if gm is not None else locked_reason},
-            {"label": "OPEX", "value": f"\u20a6{m['OPEX']:,.0f}"},
-            {"label": "OPEX %", "value": f"{m['OPEX %']:.1%}" if m["OPEX %"] is not None else "\u2014"},
-            {"label": "After OPEX, before food cost", "value": f"\u20a6{m['After OPEX, before food cost']:,.0f}"},
-            {"label": "Net Profit",
-             "value": f"\u20a6{np_:,.0f}" if np_ is not None else "\u2014",
-             "caption": None if np_ is not None else (filter_reason if ctx.blocks_net_profit() else locked_reason),
-             "tone": ("positive" if np_ >= 0 else "negative") if np_ is not None else None},
-            {"label": "Net Margin %",
-             "value": f"{nm:.1%}" if nm is not None else "\u2014",
-             "caption": None if nm is not None else (filter_reason if ctx.blocks_net_profit() else locked_reason)},
-            {"label": "Fuel (Generator)", "value": f"\u20a6{m['Fuel Generator']:,.0f}"},
-            {"label": "Fuel (Delivery bikes)", "value": f"\u20a6{m['Fuel Delivery Bikes']:,.0f}"},
-            {"label": "Cost Status", "value": m["Cost Status"], "small": True},
-        ], columns=4)
-        r = st.columns(2)
-        with r[0]:
-            pl = pnl_breakdown(fdf, ex, ctx)
-            if pl is None:
-                with st.container(key="card_locked_pnl"):
-                    st.markdown('<div class="chart-title">P&amp;L Breakdown (Revenue vs COGS vs Opex vs Profit)</div>', unsafe_allow_html=True)
-                    locked_metric("P&L Breakdown", "Locked until cost coverage reaches 95.00%.")
-            else:
-                if "Net Profit" not in pl:
-                    st.caption("Net Profit is blank: Category, Payment, or Daypart filters are active.")
-                chart_card("P&L Breakdown (Revenue vs COGS vs Opex vs Profit)", bar_peak(pd.Series(pl)), height=230)
-        with r[1]:
-            opex_cat = opex_by_category(fdf, ex)
-            if opex_cat.empty:
-                with st.container(key="card_locked_opex"):
-                    st.markdown('<div class="chart-title">Operating Expenses Breakdown</div>', unsafe_allow_html=True)
-                    st.caption("No operating expenses recorded for the selected period.")
-            else:
-                chart_card("Operating Expenses Breakdown", bar_peak(opex_cat, horizontal=True), height=230)
+        _render_profitability_page(fdf, ex, ctx, m)
 
 
 def render_public_analytics():
@@ -898,11 +1037,29 @@ def render_upload_flow():
         if not res.ok:
             add_blocking_checks(report, res.blocking)
         else:
-            cb = pd.read_excel(os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"), sheet_name="Item Costs")
-            ex = pd.read_excel(os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"), sheet_name="Expenses")
-            from costs import apply_costs
-            ss.uploaded_df = apply_costs(res.df, cb)
-            ss.uploaded_ex = ex
+            store = get_store()
+            cost_map = store.get_cost_map()
+            df_with_costs = costs_lib.apply_cost_map(res.df, cost_map)
+            book = costs_lib.build_cost_book(df_with_costs)
+            store.ensure_menu_items(book)
+            ex_store = store.list_expenses()
+            if ex_store.empty:
+                fixture_ex = pd.read_excel(
+                    os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"),
+                    sheet_name="Expenses",
+                )
+                store.seed_expenses(fixture_ex)
+                ex_store = store.list_expenses()
+            ss.uploaded_df = df_with_costs
+            ss.uploaded_ex = ex_store
+            ss.expenses = _expense_records(ex_store)
+            if report.summary:
+                store.record_upload(
+                    ss.name or "upload.csv",
+                    ss.fhash or "",
+                    report.summary.get("first"),
+                    report.summary.get("last"),
+                )
             if not ss.begun:
                 ss.step = 1
     st.markdown(steps_html(ss.get("step", 0)), unsafe_allow_html=True)
@@ -980,96 +1137,378 @@ def render_upload_flow():
             ss.step = 2
             st.rerun()
     elif step == 2:
+        store = get_store()
+        book = costs_lib.build_cost_book(ss.uploaded_df)
+        store.ensure_menu_items(book)
+        saved_book = store.list_costs()
+        if not saved_book.empty:
+            saved_notes = (
+                saved_book.drop_duplicates("item_name")
+                .set_index("item_name")["note"].fillna("").astype(str).to_dict()
+            )
+            book["note"] = [
+                saved_notes.get(str(name), existing if pd.notna(existing) else "")
+                for name, existing in zip(book["item_name"], book["note"])
+            ]
+        ss.setdefault("pending_cost_save", None)
+
+        def apply_cost_updates(updates):
+            current = {}
+            if "unit_cost" in ss.uploaded_df.columns:
+                pairs = ss.uploaded_df[["item_name", "unit_cost"]].drop_duplicates("item_name")
+                for _, pair in pairs.iterrows():
+                    if pd.notna(pair["unit_cost"]):
+                        current[str(pair["item_name"])] = float(pair["unit_cost"])
+            for name, value in updates.items():
+                if value is None or pd.isna(value):
+                    current.pop(name, None)
+                else:
+                    current[name] = float(value)
+            ss.uploaded_df = costs_lib.apply_cost_map(ss.uploaded_df, current)
+
+        def submit_cost_updates(updates, source, notes=None):
+            notes = notes or {}
+            if not updates and not notes:
+                st.info("No cost changes to save.")
+                return
+            result = costs_lib.save_cost_updates(
+                store, book, updates, notes=notes, source=source
+            )
+            if result["requires_confirmation"]:
+                ss.pending_cost_save = {
+                    "updates": updates,
+                    "notes": notes,
+                    "source": source,
+                    "warnings": result["warnings"],
+                }
+                st.rerun()
+            apply_cost_updates(updates)
+            ss.pending_cost_save = None
+            st.rerun()
+
         st.markdown("### Add costs", unsafe_allow_html=True)
-        st.caption("Enter unit costs for your top items (sorted by revenue). Skipping is allowed; profit stays gated until 95% coverage.", unsafe_allow_html=True)
-        items = (ss.uploaded_df[ss.uploaded_df["category"] != "Packaging & Fees"]
-                 .groupby("item_name", as_index=False)
-                 .agg(category=("category", "first"), units=("qty", "sum"), revenue=("line_total", "sum")))
-        items["selling_price"] = (items["revenue"] / items["units"]).round(2)
-        cost_map = {}
-        if "unit_cost" in ss.uploaded_df.columns:
-            cost_map = (ss.uploaded_df[["item_name", "unit_cost"]]
-                         .drop_duplicates("item_name")
-                         .set_index("item_name")["unit_cost"].to_dict())
-        items["cost_price"] = items["item_name"].map(cost_map)
-        items = items.sort_values("revenue", ascending=False).reset_index(drop=True)
-        edited = st.data_editor(
-            items[["item_name", "category", "units", "selling_price", "cost_price"]],
-            column_config={
-                "item_name": st.column_config.TextColumn("Item", disabled=True),
-                "category": st.column_config.TextColumn("Category", disabled=True),
-                "units": st.column_config.NumberColumn("Units", disabled=True, format="%.0f"),
-                "selling_price": st.column_config.NumberColumn("Selling price", disabled=True, format="%.2f"),
-                "cost_price": st.column_config.NumberColumn("Cost price", min_value=0, format="%.2f"),
-            },
-            hide_index=True,
-            width="stretch",
-            height=420,
-            key="cost_editor",
+        st.caption(
+            "Cost book sorted by revenue. Search, edit, or bulk paste unit costs; "
+            "blank means uncosted, not zero. Skipping is allowed; profit stays gated until 95% coverage.",
+            unsafe_allow_html=True,
         )
+
+        sc1, sc2 = st.columns([3.2, 1.2])
+        with sc1:
+            search_q = st.text_input(
+                "Search cost book", placeholder="Search item or dish", key="cost_search"
+            )
+        with sc2:
+            sort_by = st.selectbox(
+                "Sort by", ["Revenue (high to low)", "Item name (A-Z)"], key="cost_sort"
+            )
+        shown = costs_lib.search_cost_book(book, search_q)
+        if sort_by.startswith("Item"):
+            shown = shown.sort_values("item_name", kind="mergesort").reset_index(drop=True)
+        else:
+            shown = shown.sort_values(
+                ["revenue", "item_name"], ascending=[False, True], kind="mergesort"
+            ).reset_index(drop=True)
+        edit_frame = pd.DataFrame({
+            "item_name": shown["item_name"],
+            "dish": shown["dish"],
+            "size_code": shown["size_code"],
+            "category": shown["category"],
+            "units": shown["units"],
+            "revenue": shown["revenue"],
+            "selling_price": shown["unit_price"],
+            "cost_price": shown["unit_cost"],
+            "note": shown["note"],
+        })
+        updates = {}
+        note_updates = {}
+        if edit_frame.empty:
+            st.info("No cost-book items match that search.")
+            edited = edit_frame
+        else:
+            editor_key = (
+                f"cost_editor_{len(search_q)}_{sum(ord(ch) for ch in search_q)}_"
+                f"{'name' if sort_by.startswith('Item') else 'revenue'}"
+            )
+            edited = st.data_editor(
+                edit_frame,
+                column_config={
+                    "item_name": st.column_config.TextColumn("Item", disabled=True),
+                    "dish": st.column_config.TextColumn("Dish", disabled=True),
+                    "size_code": st.column_config.TextColumn("Size", disabled=True),
+                    "category": st.column_config.TextColumn("Category", disabled=True),
+                    "units": st.column_config.NumberColumn("Units", disabled=True, format="%.0f"),
+                    "revenue": st.column_config.NumberColumn("Revenue", disabled=True, format="%.0f"),
+                    "selling_price": st.column_config.NumberColumn("Selling price", disabled=True, format="%.2f"),
+                    "cost_price": st.column_config.NumberColumn("Cost price", min_value=0.0, format="%.2f"),
+                    "note": st.column_config.TextColumn("Note"),
+                },
+                hide_index=True,
+                width="stretch",
+                height=420,
+                key=editor_key,
+            )
+            originals = shown.set_index("item_name")
+            for _, row in edited.iterrows():
+                name = str(row["item_name"])
+                old_cost = originals.at[name, "unit_cost"]
+                old_val = None if pd.isna(old_cost) else float(old_cost)
+                new_raw = row["cost_price"]
+                new_val = None if pd.isna(new_raw) else float(new_raw)
+                if new_val != old_val:
+                    updates[name] = new_val
+                old_note = originals.at[name, "note"]
+                old_note_text = "" if pd.isna(old_note) else str(old_note)
+                new_note_raw = row.get("note", "")
+                new_note_text = "" if pd.isna(new_note_raw) else str(new_note_raw)
+                if new_note_text != old_note_text:
+                    note_updates[name] = new_note_text
+
+        pending = ss.get("pending_cost_save")
+        if pending:
+            warning_lines = [
+                f"{w['item_name']}: cost \u20a6{w['unit_cost']:,.2f} is above the "
+                f"selling price \u20a6{w['unit_price']:,.2f}"
+                for w in pending["warnings"][:10]
+            ]
+            st.warning(
+                "Negative margin warning. Nothing has been saved yet:\n\n- "
+                + "\n- ".join(warning_lines)
+            )
+            wc1, wc2 = st.columns([1.0, 1.6])
+            with wc1:
+                if st.button("Save anyway", type="primary", key="cost_confirm_negative"):
+                    costs_lib.save_cost_updates(
+                        store, book, pending["updates"],
+                        notes=pending.get("notes"), source=pending["source"],
+                        confirm_negative=True,
+                    )
+                    apply_cost_updates(pending["updates"])
+                    ss.pending_cost_save = None
+                    st.rerun()
+            with wc2:
+                if st.button("Cancel negative-margin save", key="cost_cancel_negative"):
+                    ss.pending_cost_save = None
+                    st.rerun()
+
         cov = cost_coverage_detail(ss.uploaded_df)
-        st.progress(min(max(cov["coverage"], 0.0), 1.0), text=f"{cov['coverage']:.1%} of revenue costed")
+        st.progress(
+            min(max(cov["coverage"], 0.0), 1.0),
+            text=f"{cov['coverage']:.2%} of revenue costed",
+        )
+        st.caption(costs_lib.gate_message(cov["coverage"], cov["uncosted_items"]))
+
         c1, c2 = st.columns(2)
         with c1:
-            if st.button("Apply item costs", type="primary"):
-                new_costs = edited.set_index("item_name")["cost_price"].to_dict()
-                df = ss.uploaded_df.copy()
-                df["unit_cost"] = df["item_name"].map(new_costs)
-                ss.uploaded_df = df
-                st.rerun()
+            if st.button("Apply item costs", type="primary", key="apply_item_costs"):
+                submit_cost_updates(updates, "edit", notes=note_updates)
         with c2:
-            if st.button("Skip item costs"):
+            if st.button("Skip item costs", key="skip_item_costs"):
                 st.rerun()
+
+        with st.expander("Bulk paste costs (item_name, unit_cost)"):
+            st.caption(
+                "Paste two columns: item_name and unit_cost. Optional header row. "
+                "A blank cost cell clears that item back to uncosted."
+            )
+            pasted = st.text_area(
+                "Bulk cost list", key="cost_bulk_text", height=150,
+                label_visibility="collapsed",
+            )
+            if st.button("Apply bulk paste", key="apply_bulk_costs"):
+                bulk_updates, bulk_errors = costs_lib.parse_bulk_costs(
+                    pasted, valid_items=book["item_name"].tolist()
+                )
+                if bulk_errors:
+                    st.error("Fix these lines before saving:\n\n- " + "\n- ".join(bulk_errors[:10]))
+                else:
+                    submit_cost_updates(bulk_updates, "bulk_paste")
+
         st.markdown("#### Expenses (rent, salaries, fuel, ...)", unsafe_allow_html=True)
-        st.caption("Add expenses one at a time. Each one appears below; hover a row to remove it.", unsafe_allow_html=True)
-        months = sorted(ss.uploaded_df["month_label"].unique()) if "month_label" in ss.uploaded_df.columns else []
+        st.caption(
+            "Add expenses with their payment date and spread. Each row is allocated over "
+            "actual days; the daily equivalent preview updates before you save.",
+            unsafe_allow_html=True,
+        )
         ss.setdefault("expenses", [])
 
         def sync_uploaded_expenses():
-            month_dates = (ss.uploaded_df.groupby("month_label")["date"].min().to_dict()
-                           if "month_label" in ss.uploaded_df.columns else {})
-            rows = []
-            for item in ss.expenses:
-                for mth in months:
-                    rows.append({"date": month_dates.get(mth), "amount": item["amount"], "spread": "month",
-                                 "category": item["category"], "detail": item["name"]})
-            ss.uploaded_ex = pd.DataFrame(rows) if rows else None
+            ss.uploaded_ex = _expense_frame(ss.expenses)
 
-        with st.form("expense_form", clear_on_submit=True):
-            e_name = st.text_input("Expense name", placeholder="e.g. Salary, Fuel, Rent")
-            e_cat = st.selectbox("Category", CATEGORIES)
-            e_amt = st.number_input("Monthly amount", min_value=0.0, step=1000.0)
-            add = st.form_submit_button("Add expense", type="primary")
-        if add:
-            if e_name.strip():
-                ss.expenses.append({"name": e_name.strip(), "category": e_cat, "amount": float(e_amt)})
+        date_series = pd.to_datetime(ss.uploaded_df["date"], errors="coerce").dropna()
+        default_expense_date = (
+            date_series.min().date() if not date_series.empty else pd.Timestamp.today().date()
+        )
+        ec1, ec2 = st.columns([1.25, 1.0])
+        with ec1:
+            e_date = st.date_input(
+                "Expense date", value=default_expense_date, key="expense_date"
+            )
+        with ec2:
+            spread_options = list(expenses_lib.SPREAD_MODES)
+            e_spread = st.selectbox(
+                "Spread", spread_options,
+                index=spread_options.index("month"), key="expense_spread",
+            )
+        e_name = st.text_input(
+            "Expense name", placeholder="e.g. Salary, Fuel, Rent", key="expense_name"
+        )
+        ec3, ec4 = st.columns([1.25, 1.0])
+        with ec3:
+            e_cat = st.selectbox("Category", CATEGORIES, key="expense_category")
+        with ec4:
+            e_amt = st.number_input(
+                "Amount (\u20a6)", min_value=0.0, step=1000.0, key="expense_amount"
+            )
+        e_note = st.text_input("Note (optional)", key="expense_note")
+        if e_amt > 0:
+            pv = expenses_lib.daily_preview(e_date, float(e_amt), e_spread)
+            st.caption(
+                f"Daily equivalent: \u20a6{pv['daily_amount']:,.2f}/day over {pv['days']} day(s) "
+                f"({pv['start']:%d %b %Y} \u2192 {pv['end']:%d %b %Y})."
+            )
+        if st.button("Add expense", type="primary", key="add_expense_btn"):
+            if not e_name.strip():
+                st.warning("Enter an expense name first.")
+            elif float(e_amt) <= 0:
+                st.warning("Enter an amount greater than zero.")
+            else:
+                sid = store.add_expense(
+                    e_date, e_cat, e_name.strip(), float(e_amt), e_spread, e_note.strip()
+                )
+                ss.expenses.append({
+                    "id": sid,
+                    "name": e_name.strip(),
+                    "category": e_cat,
+                    "amount": float(e_amt),
+                    "date": e_date,
+                    "spread": e_spread,
+                    "note": e_note.strip(),
+                })
                 sync_uploaded_expenses()
                 st.rerun()
-            else:
-                st.warning("Enter an expense name first.")
+
         if ss.expenses:
             with st.container(key="expense_table"):
-                hc = st.columns([4.2, 2.4, 1.6, 0.55])
+                hc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
                 with hc[0]:
                     st.markdown('<div class="expense-head">Expense</div>', unsafe_allow_html=True)
                 with hc[1]:
                     st.markdown('<div class="expense-head">Category</div>', unsafe_allow_html=True)
                 with hc[2]:
+                    st.markdown('<div class="expense-head">Date</div>', unsafe_allow_html=True)
+                with hc[3]:
+                    st.markdown('<div class="expense-head">Spread</div>', unsafe_allow_html=True)
+                with hc[4]:
                     st.markdown('<div class="expense-head expense-amount">Amount</div>', unsafe_allow_html=True)
                 for i, item in enumerate(ss.expenses):
                     with st.container(key=f"expense_row_{i}"):
-                        rc = st.columns([4.2, 2.4, 1.6, 0.55])
+                        rc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
                         with rc[0]:
-                            st.markdown(f'<div class="expense-cell">{html.escape(item["name"])}</div>', unsafe_allow_html=True)
+                            st.markdown(
+                                f'<div class="expense-cell">{html.escape(item.get("name", ""))}</div>',
+                                unsafe_allow_html=True,
+                            )
                         with rc[1]:
-                            st.markdown(f'<div class="expense-cell expense-cat">{html.escape(item["category"])}</div>', unsafe_allow_html=True)
+                            st.markdown(
+                                f'<div class="expense-cell expense-cat">{html.escape(item.get("category", ""))}</div>',
+                                unsafe_allow_html=True,
+                            )
                         with rc[2]:
-                            st.markdown(f'<div class="expense-cell expense-amount">\u20a6{item["amount"]:,.0f}</div>', unsafe_allow_html=True)
+                            when = item.get("date")
+                            when_text = when.strftime("%d %b %Y") if hasattr(when, "strftime") else "\u2014"
+                            st.markdown(f'<div class="expense-cell expense-cat">{when_text}</div>', unsafe_allow_html=True)
                         with rc[3]:
+                            st.markdown(
+                                f'<div class="expense-cell expense-cat">{html.escape(item.get("spread", "day"))}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[4]:
+                            amount = item.get("amount")
+                            amount_text = (
+                                f"\u20a6{float(amount):,.0f}" if amount is not None and pd.notna(amount) else "\u2014"
+                            )
+                            st.markdown(
+                                f'<div class="expense-cell expense-amount">{amount_text}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[5]:
                             if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
-                                ss.expenses.pop(i)
+                                removed = ss.expenses.pop(i)
+                                if removed.get("id") is not None:
+                                    store.delete_expense(int(removed["id"]))
                                 sync_uploaded_expenses()
                                 st.rerun()
+            with st.expander("Edit expense ledger"):
+                ledger_rows = []
+                for item in ss.expenses:
+                    ledger_rows.append({
+                        "id": item.get("id"),
+                        "date": item.get("date"),
+                        "category": item.get("category"),
+                        "detail": item.get("name"),
+                        "amount": item.get("amount"),
+                        "spread": item.get("spread") or "day",
+                        "note": item.get("note") or "",
+                    })
+                ledger_df = pd.DataFrame(ledger_rows)
+                edited_ledger = st.data_editor(
+                    ledger_df,
+                    column_config={
+                        "id": st.column_config.NumberColumn("ID", disabled=True, format="%.0f"),
+                        "date": st.column_config.DateColumn("Date"),
+                        "category": st.column_config.SelectboxColumn("Category", options=CATEGORIES),
+                        "detail": st.column_config.TextColumn("Expense"),
+                        "amount": st.column_config.NumberColumn("Amount", min_value=0.0, format="%.2f"),
+                        "spread": st.column_config.SelectboxColumn("Spread", options=list(expenses_lib.SPREAD_MODES)),
+                        "note": st.column_config.TextColumn("Note"),
+                    },
+                    hide_index=True,
+                    width="stretch",
+                    key="expense_ledger_editor",
+                )
+                if st.button("Save expense changes", key="save_expense_changes"):
+                    changed_any = False
+                    for original, row in zip(ss.expenses, edited_ledger.to_dict("records")):
+                        edits = {}
+                        new_amount = row.get("amount")
+                        old_amount = original.get("amount")
+                        if pd.notna(new_amount):
+                            if old_amount is None or pd.isna(old_amount) or float(new_amount) != float(old_amount):
+                                edits["amount"] = float(new_amount)
+                        new_date = row.get("date")
+                        if new_date is not None and pd.notna(new_date):
+                            parsed_date = pd.Timestamp(new_date).date()
+                            if parsed_date != original.get("date"):
+                                edits["date"] = parsed_date
+                        if row.get("category") != original.get("category"):
+                            edits["category"] = row.get("category") or "Miscellaneous"
+                        if row.get("detail") != original.get("name"):
+                            edits["detail"] = row.get("detail") or ""
+                        if row.get("spread") != (original.get("spread") or "day"):
+                            edits["spread"] = row.get("spread") or "day"
+                        if (row.get("note") or "") != (original.get("note") or ""):
+                            edits["note"] = row.get("note") or ""
+                        if edits and original.get("id") is not None:
+                            try:
+                                updated = store.update_expense(int(original["id"]), **edits)
+                            except (ValueError, KeyError) as exc:
+                                st.error(f"Could not update {original.get('name', '')}: {exc}")
+                                continue
+                            original.update({
+                                "name": updated.get("detail") or "",
+                                "category": updated.get("category") or "",
+                                "amount": updated.get("amount"),
+                                "date": pd.Timestamp(updated["date"]).date() if updated.get("date") else original.get("date"),
+                                "spread": updated.get("spread") or "day",
+                                "note": updated.get("note") or "",
+                            })
+                            changed_any = True
+                    if changed_any:
+                        sync_uploaded_expenses()
+                        st.rerun()
+                    else:
+                        st.info("No expense changes to save.")
         else:
             st.caption("No expenses added yet.")
         if st.button("Continue to dashboard", type="primary"):
@@ -1101,7 +1540,7 @@ def render_workspace():
         render_upload_flow()
         return
 
-    head1, head2 = st.columns([2.8, 1.15], vertical_alignment="bottom", gap="small")
+    head1, head2 = st.columns([2.55, 1.6], vertical_alignment="bottom", gap="small")
     with head1:
         st.markdown(
             '<div class="dash-head"><span class="dash-eyebrow">My data</span>'
@@ -1110,20 +1549,30 @@ def render_workspace():
             unsafe_allow_html=True,
         )
     with head2:
-        if st.button("Upload a new CSV", key="new_upload", width="stretch"):
-            ss.begun = False
-            ss.step = 0
-            ss.raw = None
-            ss.name = None
-            ss.fhash = None
-            ss.upload_period = None
-            ss.pending_upload = None
-            ss.reupload_open = False
-            ss.uploaded_df = None
-            ss.uploaded_ex = None
-            ss.expenses = []
-            clear_filters()
-            st.rerun()
+        hc1, hc2 = st.columns(2, gap="small")
+        with hc1:
+            if st.button("Edit costs & expenses", key="edit_costs_btn", width="stretch"):
+                ss.begun = False
+                ss.step = 2
+                ss.pending_upload = None
+                ss.reupload_open = False
+                st.rerun()
+        with hc2:
+            if st.button("Upload a new CSV", key="new_upload", width="stretch"):
+                ss.begun = False
+                ss.step = 0
+                ss.raw = None
+                ss.name = None
+                ss.fhash = None
+                ss.upload_period = None
+                ss.pending_upload = None
+                ss.reupload_open = False
+                ss.uploaded_df = None
+                ss.uploaded_ex = None
+                ss.expenses = []
+                ss.pending_cost_save = None
+                clear_filters()
+                st.rerun()
     if ss.uploaded_df is None:
         df_demo, ex_demo = demo_dataset()
         render_dashboard(df_demo, ex_demo, demo=True)

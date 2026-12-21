@@ -1,10 +1,17 @@
-M3 boundary check — coverage gate.
+M3 boundary check — coverage gate (PRD §12 / §15 M3).
 
-0%   -> Gross None (locked)
-~40% -> Gross None (locked)
-~94.9% -> Gross None (locked)
-~95.0% -> Gross populated (unlocked)
-100%  -> Gross populated (unlocked)
+Fixtures: 1,000 revenue-weighted rows of ₦10 each.
 
-Cost book: 320 rows, 0 costed in baseline.
-Negative-margin detection and edit history: implemented in costs.py (in-memory; persistence in M4).
+Coverage | Gross Profit | Gross Margin % | Net Profit | Net Margin % | Cost Status
+0.00%    | blank (None) | blank (None)   | blank (None) | blank (None) | Cost data incomplete: 0% of revenue costed
+40.00%   | blank (None) | blank (None)   | blank (None) | blank (None) | Cost data incomplete: 40.00% of revenue costed
+94.90%   | blank (None) | blank (None)   | blank (None) | blank (None) | Cost data incomplete: 94.90% of revenue costed
+95.00%   | populated    | populated      | populated    | populated    | Cost data loaded
+100.00%  | populated    | populated      | populated    | populated    | Cost data loaded
+
+Text measures below 95%: COGS Text = "-", Gross Text = "-", Net Text = "-".
+Gate notice below 95%: exact percentage (2 dp) and uncosted item count are displayed.
+
+Cost book: 320 baseline item rows, 0 costed initially (blank = uncosted, not zero).
+Persistence: SQLite at 2_Data\sandwich.db (git-ignored); edit history in cost_history.
+Verified by 1_Scripts\tests\test_m3.py.

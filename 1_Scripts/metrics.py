@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from expenses import allocate_expenses
 
 PACKAGING = "Packaging & Fees"
 TAKEAWAY = "Takeaway"
+DAYPARTS: tuple[str, ...] = ("Morning", "Lunch", "Afternoon", "Evening")
 
 
 # ---- Internal helpers -------------------------------------------------------
@@ -27,12 +29,22 @@ def _menu_mask(df: pd.DataFrame) -> pd.Series:
     return (df["category"] != PACKAGING) & (df["dish"] != TAKEAWAY)
 
 
-def _sales_months(df: pd.DataFrame | None) -> set[str]:
-    """Return the month keys present in the current sales context (YYYY-MM)."""
+def _sales_months(df: pd.DataFrame | None) -> set[int]:
+    """Return YYYYMM month keys present in the current sales context."""
     if df is None or df.empty:
         return set()
+    if "month_no" in df.columns:
+        col = df["month_no"]
+        if not pd.api.types.is_numeric_dtype(col):
+            col = pd.to_numeric(col, errors="coerce")
+        values = col.dropna()
+        if values.empty:
+            return set()
+        return set(values.astype("int64").unique().tolist())
     col = "month_start" if "month_start" in df.columns else "date"
-    return set(pd.to_datetime(df[col]).dt.to_period("M").astype(str))
+    stamps = pd.to_datetime(df[col], errors="coerce")
+    valid = stamps.dropna()
+    return {int(y) * 100 + int(m) for y, m in zip(valid.dt.year, valid.dt.month)}
 
 
 def _expense_rows_for_months(
@@ -45,8 +57,9 @@ def _expense_rows_for_months(
     daily = allocate_expenses(expenses_df)
     if daily.empty:
         return daily
-    row_months = pd.to_datetime(daily["month_start"]).dt.to_period("M").astype(str)
-    return daily[row_months.isin(months)]
+    stamp = pd.to_datetime(daily["month_start"], errors="coerce")
+    keys = stamp.dt.year.astype("Int64") * 100 + stamp.dt.month.astype("Int64")
+    return daily[keys.isin(months).to_numpy()]
 
 
 # ---- All 39 measures --------------------------------------------------------
@@ -331,10 +344,12 @@ def gross_text(df: pd.DataFrame) -> str:
 
 
 def net_text(
-    df: pd.DataFrame, expenses_df: pd.DataFrame | None = None
+    df: pd.DataFrame,
+    expenses_df: pd.DataFrame | None = None,
+    filter_context: Any = None,
 ) -> str:
     """Net Text = '₦#,0' or '-' when Net Profit is blank."""
-    net = net_profit(df, expenses_df)
+    net = net_profit(df, expenses_df, filter_context)
     return "-" if net is None else f"\u20a6{net:,.0f}"
 
 
@@ -429,7 +444,7 @@ def all_measures(
         "Cost Status": cost_status(df),
         "COGS Text": cogs_text(df),
         "Gross Text": gross_text(df),
-        "Net Text": net_text(df, expenses_df),
+        "Net Text": net_text(df, expenses_df, filter_context),
         "Fuel Generator": fuel_generator(df, expenses_df),
         "Fuel Delivery Bikes": fuel_delivery_bikes(df, expenses_df),
     }
@@ -569,3 +584,271 @@ def pnl_breakdown(
     if net is not None:
         out["Net Profit"] = net
     return out
+
+
+# ---- M4 page aggregations (pure; PRD §9) -----------------------------------
+
+def revenue_per_trading_day_by_month(df: pd.DataFrame | None) -> pd.Series:
+    """Revenue per trading day by month, chronological, indexed by month label."""
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    grouped = (
+        df.groupby(["month_start", "month_label"], as_index=False)
+        .agg(revenue=("line_total", "sum"), days=("date", "nunique"))
+        .sort_values("month_start")
+    )
+    grouped["value"] = grouped["revenue"] / grouped["days"].where(grouped["days"] > 0)
+    return pd.Series(
+        grouped["value"].to_numpy(dtype=float),
+        index=grouped["month_label"].to_numpy(),
+        dtype=float,
+    )
+
+
+def revenue_by_category_top(
+    df: pd.DataFrame | None, top: int = 6, other_label: str = "Other"
+) -> pd.Series:
+    """Revenue by category, ranked; top N categories followed by one Other bar."""
+    series = revenue_by_category(df)
+    if len(series) <= top:
+        return series
+    head = series.head(top)
+    other = float(series.iloc[top:].sum())
+    return pd.concat([head, pd.Series([other], index=[other_label])])
+
+
+def ranked_menu(df: pd.DataFrame | None) -> pd.DataFrame:
+    """Ranked menu rows (dish/category) with rank, income, units, price and share."""
+    columns = [
+        "Menu Rank", "Dish", "Category", "Menu Income",
+        "Menu Units", "Avg Menu Price", "Menu Share",
+    ]
+    if df is None or df.empty:
+        return pd.DataFrame(columns=columns)
+    menu = df.loc[_menu_mask(df)]
+    if menu.empty:
+        return pd.DataFrame(columns=columns)
+    grouped = (
+        menu.groupby(["dish", "category"], as_index=False)
+        .agg(income=("line_total", "sum"), units=("qty", "sum"))
+    )
+    grouped = grouped.sort_values(
+        ["income", "dish", "category"], ascending=[False, True, True], kind="mergesort"
+    ).reset_index(drop=True)
+    grouped["rank"] = grouped["income"].rank(ascending=False, method="min").astype(int)
+    total = float(grouped["income"].sum())
+    grouped["avg_price"] = grouped["income"] / grouped["units"].where(grouped["units"] != 0)
+    grouped["share"] = grouped["income"] / total if total else 0.0
+    out = pd.DataFrame({
+        "Menu Rank": grouped["rank"].astype(int),
+        "Dish": grouped["dish"],
+        "Category": grouped["category"],
+        "Menu Income": grouped["income"].astype(float),
+        "Menu Units": grouped["units"].astype(float),
+        "Avg Menu Price": grouped["avg_price"].astype(float),
+        "Menu Share": grouped["share"].astype(float),
+    })
+    return out[columns]
+
+
+def top_dishes_by_menu_income(df: pd.DataFrame | None, top: int = 8) -> pd.DataFrame:
+    """Top dishes by Menu Income with their global Menu Rank."""
+    ranked = ranked_menu(df)
+    if ranked.empty:
+        return ranked
+    return ranked.head(top).reset_index(drop=True)
+
+
+def revenue_matrix_category_payment(df: pd.DataFrame | None) -> pd.DataFrame:
+    """Revenue matrix: category rows × payment columns, ranked by category total."""
+    if df is None or df.empty:
+        return pd.DataFrame()
+    pivot = df.pivot_table(
+        index="category", columns="payment", values="line_total",
+        aggfunc="sum", fill_value=0.0,
+    )
+    category_order = pivot.sum(axis=1).sort_values(ascending=False).index
+    payment_order = sorted(pivot.columns)
+    pivot = pivot.reindex(index=category_order, columns=payment_order).fillna(0.0)
+    pivot["Total"] = pivot.sum(axis=1)
+    return pivot
+
+
+def receipts_by_payment(df: pd.DataFrame | None) -> pd.Series:
+    """Count of distinct receipts by payment method, highest first."""
+    if df is None or df.empty:
+        return pd.Series(dtype=int)
+    return (
+        df.groupby("payment")["receipt_key"].nunique()
+        .sort_values(ascending=False)
+    )
+
+
+def avg_ticket_by_daypart(df: pd.DataFrame | None) -> pd.Series:
+    """Average ticket by daypart, in Morning → Evening order."""
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    grouped = df.groupby("daypart").agg(
+        revenue=("line_total", "sum"), receipts=("receipt_key", "nunique")
+    )
+    grouped = grouped[grouped["receipts"] > 0]
+    avg = grouped["revenue"] / grouped["receipts"]
+    order = [d for d in DAYPARTS if d in avg.index]
+    extras = [d for d in avg.index if d not in order]
+    return avg.reindex(order + extras)
+
+
+def ticket_distribution(df: pd.DataFrame | None, bins: int = 10) -> pd.DataFrame:
+    """Histogram of receipt totals in exactly ``bins`` equal-width bins."""
+    columns = ["bin_start", "bin_end", "label", "receipts"]
+    if df is None or df.empty:
+        return pd.DataFrame(columns=columns)
+    totals = df.groupby("receipt_key")["line_total"].sum().to_numpy(dtype=float)
+    if totals.size == 0:
+        return pd.DataFrame(columns=columns)
+    counts, edges = np.histogram(totals, bins=bins)
+    labels = [
+        f"\u20a6{lo:,.0f}\u2013\u20a6{hi:,.0f}"
+        for lo, hi in zip(edges[:-1], edges[1:])
+    ]
+    return pd.DataFrame({
+        "bin_start": edges[:-1],
+        "bin_end": edges[1:],
+        "label": labels,
+        "receipts": counts.astype(int),
+    })
+
+
+def revenue_by_hour_8_22(df: pd.DataFrame | None) -> pd.Series:
+    """Revenue by hour for 08:00–22:00 inclusive, including zero-sale hours."""
+    hours = pd.Index(range(8, 23), name="hour")
+    if df is None or df.empty:
+        return pd.Series(0.0, index=hours, dtype=float)
+    in_range = df[(df["hour"] >= 8) & (df["hour"] <= 22)]
+    series = in_range.groupby("hour")["line_total"].sum()
+    return series.reindex(hours, fill_value=0.0).astype(float)
+
+
+def hours_outside_range(
+    df: pd.DataFrame | None, start: int = 8, end: int = 22
+) -> dict[str, float]:
+    """Count and revenue of lines outside the hour chart's inclusive range."""
+    if df is None or df.empty:
+        return {"lines": 0, "revenue": 0.0}
+    mask = (df["hour"] < start) | (df["hour"] > end)
+    outside = df.loc[mask]
+    return {"lines": int(len(outside)), "revenue": float(outside["line_total"].sum())}
+
+
+def weekday_hour_heatmap(
+    df: pd.DataFrame | None, start: int = 8, end: int = 22
+) -> pd.DataFrame:
+    """Revenue heatmap weekday rows (Mon→Sun) × hour columns (08:00–22:00)."""
+    weekdays = [
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    ]
+    columns = pd.Index(range(start, end + 1), name="hour")
+    if df is None or df.empty:
+        return pd.DataFrame(0.0, index=weekdays, columns=columns)
+    in_range = df[(df["hour"] >= start) & (df["hour"] <= end)]
+    pivot = in_range.pivot_table(
+        index="weekday", columns="hour", values="line_total",
+        aggfunc="sum", fill_value=0.0,
+    )
+    return pivot.reindex(index=weekdays, columns=columns, fill_value=0.0).fillna(0.0)
+
+
+def daypart_summary(df: pd.DataFrame | None) -> pd.DataFrame:
+    """Daypart summary table: revenue, receipts and average ticket."""
+    columns = ["Daypart", "Revenue", "Receipts", "Avg Ticket"]
+    if df is None or df.empty:
+        return pd.DataFrame(columns=columns)
+    grouped = df.groupby("daypart").agg(
+        revenue=("line_total", "sum"), receipts=("receipt_key", "nunique")
+    )
+    order = [d for d in DAYPARTS if d in grouped.index]
+    extras = [d for d in grouped.index if d not in order]
+    grouped = grouped.reindex(order + extras)
+    return pd.DataFrame({
+        "Daypart": grouped.index,
+        "Revenue": grouped["revenue"].astype(float).to_numpy(),
+        "Receipts": grouped["receipts"].astype(int).to_numpy(),
+        "Avg Ticket": (
+            grouped["revenue"] / grouped["receipts"].where(grouped["receipts"] > 0)
+        ).to_numpy(),
+    })
+
+
+def pnl_by_month(
+    df: pd.DataFrame,
+    expenses_df: pd.DataFrame | None = None,
+    filter_context: Any = None,
+) -> pd.DataFrame:
+    """Monthly P&L with ``None`` for gated cells (rendered as — by the UI)."""
+    columns = ["Month", "Revenue", "COGS", "Gross Profit", "OPEX", "Net Profit"]
+    if df is None or df.empty:
+        return pd.DataFrame(columns=columns)
+    rows: list[dict[str, Any]] = []
+    months = (
+        df[["month_start", "month_label"]].drop_duplicates()
+        .sort_values("month_start")
+    )
+    expense_rows = _expense_rows_for_months(df, expenses_df)
+    opex_by_month: dict[int, float] = {}
+    if not expense_rows.empty:
+        stamps = pd.to_datetime(expense_rows["month_start"], errors="coerce")
+        keys = stamps.dt.year.astype("Int64") * 100 + stamps.dt.month.astype("Int64")
+        grouped_opex = expense_rows.groupby(keys)["daily_amount"].sum()
+        opex_by_month = {
+            int(k): float(v) for k, v in grouped_opex.items() if pd.notna(k)
+        }
+    grouped_months = {
+        key: group for key, group in df.groupby("month_start", sort=False)
+    }
+    blocked = False
+    if filter_context is not None:
+        blocks = getattr(filter_context, "blocks_net_profit", None)
+        blocked = callable(blocks) and bool(blocks())
+    for _, month in months.iterrows():
+        month_df = grouped_months.get(month["month_start"])
+        if month_df is None:
+            month_df = df.iloc[0:0]
+        gated = cost_coverage_pct(month_df) < 0.95
+        cogs_value = None if gated else cogs(month_df)
+        gross_value = None if gated else gross_profit(month_df)
+        stamp = pd.Timestamp(month["month_start"])
+        opex_value = opex_by_month.get(int(stamp.year) * 100 + int(stamp.month), 0.0)
+        net_value = (
+            None
+            if gated or blocked or gross_value is None
+            else gross_value - opex_value
+        )
+        rows.append({
+            "Month": str(month["month_label"]),
+            "Revenue": revenue(month_df),
+            "COGS": cogs_value,
+            "Gross Profit": gross_value,
+            "OPEX": opex_value,
+            "Net Profit": net_value,
+        })
+    return pd.DataFrame(rows, columns=columns)
+
+
+def net_profit_by_month(
+    df: pd.DataFrame,
+    expenses_df: pd.DataFrame | None = None,
+    filter_context: Any = None,
+    pnl_table: pd.DataFrame | None = None,
+) -> pd.Series | None:
+    """Net profit by month, only when the context passes the 95% gate and Net is allowed."""
+    if df is None or df.empty or cost_coverage_pct(df) < 0.95:
+        return None
+    if filter_context is not None:
+        blocks = getattr(filter_context, "blocks_net_profit", None)
+        if callable(blocks) and blocks():
+            return None
+    table = pnl_table if pnl_table is not None else pnl_by_month(df, expenses_df, filter_context)
+    if table.empty or table["Net Profit"].notna().sum() == 0:
+        return None
+    values = table["Net Profit"].astype(float)
+    return pd.Series(values.to_numpy(), index=table["Month"].to_numpy(), dtype=float)

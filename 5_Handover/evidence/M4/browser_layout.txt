@@ -1,0 +1,37 @@
+M4 browser layout check - headless Chrome 159 (DevTools Protocol) against
+Streamlit public demo analytics (`Explore live analytics`).
+
+Viewports: 1280x720 and 1440x900.
+For each viewport all six tabs were clicked and measured.
+
+Result: 12/12 page/viewport runs:
+- internal scrollable chart/table containers: 0
+- cards with internal overflow: 0
+- horizontal page overflow: false (document scrollWidth == clientWidth)
+- chart cards visible per page: Overview 3, Sales 4, Menu 2, Customers 3,
+  Operations 3, Profitability 2
+- tables flow in the page (e.g. Menu ranked table 17 rows rendered full height
+  with holderHeight 763 > tableHeight 668; Sales matrix 8 rows; P&L 7 rows at
+  demo scale)
+- tab bar fits without scrolling (scrollWidth == clientWidth ~517-520 px)
+
+Sidebar filter expander starts collapsed and shows `Filters · 0 active`.
+
+Raw per-run summary (viewport, tab, cards, charts, scrolls, horizOverflow):
+1280x720 Overview 4/3/[]/false
+1280x720 Sales 5/4/[]/false
+1280x720 Menu 3/2/[]/false
+1280x720 Customers 3/3/[]/false
+1280x720 Operations 4/3/[]/false
+1280x720 Profitability 3/2/[]/false
+1440x900 Overview 4/3/[]/false
+1440x900 Sales 5/4/[]/false
+1440x900 Menu 3/2/[]/false
+1440x900 Customers 3/3/[]/false
+1440x900 Operations 4/3/[]/false
+1440x900 Profitability 3/2/[]/false
+
+Note: the browser run used the generated demo dataset. The static layout test
+(`test_4_4_no_internal_chart_or_table_scrollbars`) covers the code/CSS for both
+datasets, and the 2024 baseline AppTest run (`test_4_1_ui...`) asserts all six
+pages render; baseline tables use the same non-scrolling markdown table card.

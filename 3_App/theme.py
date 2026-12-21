@@ -462,14 +462,16 @@ section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--acc
 .kpi-grid .kpi-card .value { overflow-wrap:anywhere; }
 
 .st-key-dashboard [class*="st-key-chart_"],
-.st-key-dashboard [class*="st-key-card_"],
-.st-key-dashboard [class*="st-key-scroll_"] {
+.st-key-dashboard [class*="st-key-card_"] {
   background:#fff !important; border:1px solid var(--line) !important; border-radius:15px !important;
   padding:1.05rem 1.15rem 0.85rem !important; box-shadow:var(--shadow-sm) !important;
 }
-.st-key-dashboard [class*="st-key-scroll_"] { padding:0.65rem 0.8rem !important; }
 .chart-title { font-family:var(--display); font-weight:700; font-size:0.93rem; letter-spacing:-.02em; color:var(--ink); margin:0 0 0.15rem; }
 .chart-card-sub { color:var(--muted); font-size:0.72rem; margin:0 0 0.35rem; }
+.page-question {
+  font-family:var(--display); font-weight:700; font-size:1.08rem; letter-spacing:-.02em;
+  color:var(--ink); margin:0 0 0.85rem;
+}
 .fact-list { display:flex; flex-direction:column; gap:0.65rem; margin-top:0.55rem; }
 .fact-row { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; border-bottom:1px solid var(--line-soft); padding-bottom:0.55rem; }
 .fact-row:last-child { border-bottom:none; padding-bottom:0; }

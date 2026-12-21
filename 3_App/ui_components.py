@@ -1,6 +1,9 @@
 """Reusable presentation components."""
 
+import plotly.graph_objects as go
 import streamlit as st
+
+from theme import COLORS
 
 
 def _kpi_html(label, value, caption=None, tone=None, small=False):
@@ -11,11 +14,6 @@ def _kpi_html(label, value, caption=None, tone=None, small=False):
         f'<div class="kpi-card"><div class="label">{label}</div>'
         f'<div class="value{tone_cls}{size_cls}">{value}</div>{cap}</div>'
     )
-
-
-def kpi_card(label, value, caption=None, tone=None, small=False):
-    """One KPI card rendered in the caller's container (no internal columns)."""
-    st.markdown(_kpi_html(label, value, caption, tone, small), unsafe_allow_html=True)
 
 
 def kpi_grid(cards, columns=4):
@@ -41,8 +39,8 @@ def gate_panel(coverage, threshold=0.95, uncosted_items=None):
         head = f"Cost coverage: {pct} \u00b7 {thr} required to unlock profitability."
         body = "Cost information is not yet sufficient to establish profitability."
     extra = ""
-    if uncosted_items is not None and uncosted_items > 0:
-        extra = f'<div class="gate-extra">{uncosted_items:,} menu item(s) have no cost recorded.</div>'
+    if uncosted_items is not None and (not unlocked or uncosted_items > 0):
+        extra = f'<div class="gate-extra">{int(uncosted_items):,} menu item(s) have no cost recorded.</div>'
     st.markdown(
         f'<div class="gate-panel {cls}"><div class="gate-head">{head}</div>'
         f'<div class="gate-body">{body}</div>{extra}</div>',
@@ -51,30 +49,66 @@ def gate_panel(coverage, threshold=0.95, uncosted_items=None):
     st.progress(min(max(coverage, 0.0), 1.0), text=f"{pct} of revenue costed \u00b7 target {thr}")
 
 
-def locked_metric(label, reason):
-    """A gated metric shown as an em dash with an explanation."""
-    st.markdown(f"**{label}:** \u2014")
-    st.caption(reason)
-
-
-def data_table(df, title=None, caption=None):
-    """Render a DataFrame as a markdown table (avoids pyarrow dependency)."""
-    if title:
-        st.subheader(title)
-    if caption:
-        st.caption(caption)
-    rows = ["| " + " | ".join(df.columns.astype(str)) + " |", "|" + "|".join(["---"] * len(df.columns)) + "|"]
-    for _, r in df.iterrows():
-        rows.append("| " + " | ".join(str(v) for v in r.values) + " |")
-    st.markdown("\n".join(rows))
-
-
 _CHART_COUNTER = {"n": 0}
 
 
 def _chart_seq():
     _CHART_COUNTER["n"] += 1
     return _CHART_COUNTER["n"]
+
+
+def peak_figure(series, horizontal=False, height=None, xaxis_labels=None):
+    """One-hue bar chart with the peak bar highlighted in toast orange."""
+    if series is None or (hasattr(series, "empty") and series.empty):
+        return None
+    peak = series.idxmax()
+    colors = ["#F5C08C" if k != peak else COLORS["accent"] for k in series.index]
+    labels = list(xaxis_labels) if xaxis_labels is not None else list(series.index)
+    if horizontal:
+        fig = go.Figure(go.Bar(y=list(series.index), x=list(series.values),
+                               orientation="h", marker_color=colors,
+                               hovertemplate="%{y}: %{x:,.0f}<extra></extra>"))
+        fig.update_yaxes(autorange="reversed")
+    else:
+        fig = go.Figure(go.Bar(x=labels, y=list(series.values),
+                               marker_color=colors,
+                               hovertemplate="%{x}: %{y:,.0f}<extra></extra>"))
+    fig.update_layout(
+        showlegend=False,
+        font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=11),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        margin=dict(l=8, r=8, t=8, b=8),
+        height=height,
+        bargap=0.42,
+    )
+    fig.update_xaxes(showgrid=False, zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
+    fig.update_yaxes(gridcolor="#F1F3F5", zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
+    return fig
+
+
+def heatmap_figure(matrix, height=250):
+    """Sequential single-hue heatmap for weekday x hour revenue."""
+    if matrix is None or matrix.empty:
+        return None
+    fig = go.Figure(
+        go.Heatmap(
+            z=matrix.to_numpy(),
+            x=[str(int(h)) for h in matrix.columns],
+            y=list(matrix.index),
+            colorscale=[[0, "#FFF7EF"], [0.5, "#F5C08C"], [1, "#E87500"]],
+            colorbar=dict(thickness=10, tickfont=dict(size=9)),
+            hovertemplate="%{y} %{x}:00<br>\u20a6%{z:,.0f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=10),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        margin=dict(l=8, r=8, t=8, b=8),
+        height=height,
+    )
+    return fig
 
 
 def chart_card(title, fig, height=240, key=None):
@@ -93,18 +127,39 @@ def chart_card(title, fig, height=240, key=None):
         )
 
 
-def scroll_table(df, height=260, title=None):
-    """Render a DataFrame inside a height-capped scrollable card."""
-    seq = _chart_seq()
-    with st.container(height=height, key=f"scroll_{seq}"):
-        if title:
-            st.markdown(f'<div class="chart-title">{title}</div>', unsafe_allow_html=True)
-        rows = ["| " + " | ".join(df.columns.astype(str)) + " |", "|" + "|".join(["---"] * len(df.columns)) + "|"]
-        for _, r in df.iterrows():
-            rows.append("| " + " | ".join(str(v) for v in r.values) + " |")
-        st.markdown("\n".join(rows))
-
-
 def empty_state(title="No data available", body="There is no data to display for the current filters."):
     st.info(title)
     st.caption(body)
+
+
+def page_question(question):
+    """One plain-language question at the top of each dashboard page (PRD \u00a79)."""
+    st.markdown(f'<div class="page-question">{question}</div>', unsafe_allow_html=True)
+
+
+def chart_empty(title, message="No data for the current filters."):
+    """An explanatory empty card instead of a broken or blank chart."""
+    seq = _chart_seq()
+    with st.container(key=f"chart_empty_{seq}"):
+        st.markdown(f'<div class="chart-title">{title}</div>', unsafe_allow_html=True)
+        st.caption(message)
+
+
+def _markdown_table(df):
+    rows = ["| " + " | ".join(df.columns.astype(str)) + " |", "|" + "|".join(["---"] * len(df.columns)) + "|"]
+    for _, r in df.iterrows():
+        rows.append("| " + " | ".join(str(v) for v in r.values) + " |")
+    return "\n".join(rows)
+
+
+def table_card(title, df, caption=None):
+    """Render a full, non-paginated table card with no internal scrollbar."""
+    seq = _chart_seq()
+    with st.container(key=f"card_table_{seq}"):
+        st.markdown(f'<div class="chart-title">{title}</div>', unsafe_allow_html=True)
+        if caption:
+            st.caption(caption)
+        if df is None or df.empty:
+            st.caption("No data for the current filters.")
+        else:
+            st.markdown(_markdown_table(df), unsafe_allow_html=False)

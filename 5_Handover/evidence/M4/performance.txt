@@ -1,0 +1,19 @@
+M4 performance (warm pure data layer, Python 3.11.9, 2026-12-21)
+
+Baseline 2024 (33,222 rows, 0% cost coverage), shared all_measures result:
+  Page build (best of 3, seconds):
+    Overview 0.104
+    Sales 0.055
+    Menu 0.087
+    Customers 0.074
+    Operations 0.145
+    Profitability 0.134
+  Warm filter change (apply_filters + all_measures + all six page builders):
+    0.523, 0.525, 0.769 seconds
+  Filter context: Category=Proteins, Daypart=Lunch.
+
+Demo dataset full rerun (all_measures + all six page builders, warm):
+  0.938, 0.888, 0.602 seconds.
+
+PRD 4.6 target: page switch <= 1 s; filter change <= 1 s warm.
+These timings exclude Streamlit rendering/browser overhead.
