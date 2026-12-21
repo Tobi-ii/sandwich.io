@@ -18,8 +18,8 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
 | Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload → review → costs → six-tab dashboard (`3_App\app.py`) |
-| Automated tests | `python -m pytest -q` → 19 passed |
-| Milestone evidence | `M0`, `M1`, `M2`, `M3`, `M4`, `M5` folders exist; **M1 is complete**; M2–M5 evidence is incomplete or stale |
+| Automated tests | `python -m pytest -q` → 37 passed |
+| Milestone evidence | `M0`–`M5` folders exist; **M0, M1 and M2 are complete**; M3–M5 evidence is incomplete or stale |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
 
@@ -33,14 +33,14 @@ Demo login for the local build: **`Frainche`** / **`resturanttest`**.
 |---|---|---|
 | M0 — Baseline | Evidence saved in `5_Handover\evidence\M0\baseline.txt`; values match `golden_2024.json` | None |
 | M1 — Ingestion/validation | Complete | Evidence saved in `5_Handover\evidence\M1\ingest.md`; 8/8 bad fixtures rejected on the upload screen; UTF-8/BOM accepted, Latin-1 rejected with guidance; same-period re-upload prompts and archives the superseded version |
-| M2 — Metric parity | Partial | `metrics.py` implements the 39 measures, but evidence covers headline measures only; add 39/39 unit tests and a measure-by-measure parity table |
+| M2 — Metric parity | Complete | Evidence saved in `5_Handover\evidence\M2\parity.md`; 39/39 measures unit-tested and matched to `golden_2024.json`; breakdowns, OPEX monthly allocation, gate and ranks verified |
 | M3 — Costs/expenses/gate | Partial | Gate boundaries are evidenced; cost and expense edits are in-memory only; SQLite persistence and edit history are still missing |
 | M4 — Six pages/filters | Built, evidence stale | Six-tab dashboard and shared filters exist; `M4\pages.txt` still references the removed `3_App\pages\` layout; refresh KPI evidence |
 | M5 — Reporting/export | Partial | CSV downloads exist; the six-page PDF export is not implemented; `M5\export.txt` is stale |
 | M6 — Private rehearsal | Blocked | Needs explicit user approval and the private 2025/2026 files |
 | M7 — Owner pilot | Not started | Runs only after M6 passes |
 
-**Next up, in order:** M2 full 39/39 parity suite → M3 SQLite persistence → M5 PDF export → refresh M4/M5 evidence → M6 (with approval) → M7.
+**Next up, in order:** M3 SQLite persistence + cost book/expense workflow → M5 PDF export → refresh M4/M5 evidence → M6 (with approval) → M7.
 
 ---
 
@@ -64,7 +64,7 @@ Demo login for the local build: **`Frainche`** / **`resturanttest`**.
 
    Expected: `33222 99142030.0`
 
-5. Review `5_Handover\evidence\` and continue at the first incomplete gate — currently **M2** full 39/39 parity. Do not start a new dashboard feature before the evidence for the current gate exists.
+5. Review `5_Handover\evidence\` and continue at the first incomplete gate — currently **M3** cost book, expenses and persistence. Do not start a new dashboard feature before the evidence for the current gate exists.
 
 ---
 
@@ -92,9 +92,10 @@ Sandwich\
 │  ├─ ingest.py            validation rules
 │  ├─ upload_checks.py     upload summary and data checks
 │  ├─ costs.py             cost book, coverage, gate helpers
+│  ├─ expenses.py          daily expense allocation (day/month/quarter/year)
 │  ├─ metrics.py           the 39 measures and chart helpers
 │  ├─ demo_data.py         deterministic synthetic demo dataset
-│  └─ tests\               test_metrics_gate.py, gen_fixtures.py, fixtures\ (8 bad CSVs)
+│  └─ tests\               test_metrics.py, test_metrics_gate.py, test_m1_ingest.py, fixtures\ (8 bad CSVs)
 ├─ 2_Data\                 SQLite DB and uploads (git-ignored)
 ├─ 3_App\                  Streamlit application
 │  ├─ app.py               site shell, auth/checkout, upload flow, six-tab dashboard
@@ -113,7 +114,7 @@ Sandwich\
 |---|---|---|---|
 | M0 | Schema + baseline loader | 8/8 baseline KPIs match | Evidence saved |
 | M1 | Upload + validation UI | 8/8 bad files rejected with clear messages | Evidence saved |
-| M2 | 39 measures + parity tests | 39/39 match the golden fixture | Headline parity only |
+| M2 | 39 measures + parity tests | 39/39 match the golden fixture | Evidence saved |
 | M3 | Cost book + expenses + gate | Correct at 0/40/94.9/95/100% | Boundaries pass; persistence missing |
 | M4 | Six pages + filters | 3 testers answer each page's question | Built; evidence stale |
 | M5 | PDF + CSV export | Values match the screen | CSV only; PDF missing |
