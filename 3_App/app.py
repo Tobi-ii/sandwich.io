@@ -1029,6 +1029,15 @@ def render_upload_flow():
         .foot { color:#6B7280; font-size:.88rem; margin-top:1.2rem; }
         .costs-context { border:1px solid #E3E5E8; border-radius:9px; padding:.55rem .8rem; background:#FAFAFB; color:#4B5563; font-size:.84rem; margin:.45rem 0 .9rem; }
         .costs-context b { color:#1F2328; }
+        @media (max-width:560px) {
+          h1.brand { font-size:2rem; }
+          .hero { margin-top:1.3rem; }
+          .hero .figure { font-size:2.2rem; }
+          dl.facts { grid-template-columns:1fr; gap:.8rem; }
+          .check { grid-template-columns:4.2rem 1fr; padding-right:.6rem; }
+          .stApp ol.steps { overflow-x:auto; padding-bottom:.2rem !important; }
+          .stApp ol.steps li { margin-right:.5rem !important; font-size:.82rem; white-space:nowrap; }
+        }
         </style>
         """,
         unsafe_allow_html=True,

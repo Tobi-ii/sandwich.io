@@ -458,6 +458,16 @@ header[data-testid="stHeader"] { display:none !important; }
 
 /* ---------- Dashboard cards, KPIs, tabs ---------- */
 .st-key-dashboard { margin-top:0.35rem; }
+
+/* Keep filters reachable while the dashboard is scrolled. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-dashboard_filters) {
+  position:sticky; top:4.25rem; z-index:950;
+}
+.st-key-dashboard_filters [data-testid="stExpander"] {
+  background:#fff !important; border:1px solid var(--line) !important;
+  border-radius:14px !important; box-shadow:0 8px 24px rgba(30,34,43,.10) !important;
+  margin:0 0 1rem !important;
+}
 .kpi-card {
   background:#fff; border:1px solid var(--line); border-radius:15px; padding:1.05rem 1.15rem;
   height:100%; box-shadow:var(--shadow-sm);
@@ -639,10 +649,35 @@ header[data-testid="stHeader"] { display:none !important; }
 }
 @media (max-width: 560px) {
   .kpi-grid { grid-template-columns:1fr !important; }
+  .expense-summary { grid-template-columns:1fr; }
+  .st-key-billing_toggle [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; }
+  .st-key-billing_toggle [data-testid="stColumn"] {
+    flex:1 1 0 !important; width:auto !important; min-width:0 !important;
+  }
+  .st-key-billing_toggle button { padding:0.55rem 0.6rem !important; }
 }
 @media (max-width: 760px) {
   .block-container, [data-testid="stMainBlockContainer"] { padding-left:1rem; padding-right:1rem; }
-  .st-key-site_header { margin-left:0; margin-right:0; padding-left:0; padding-right:0; }
+  .st-key-site_header { margin:-0.75rem 0 1.1rem; padding:0.4rem 0; }
+  .st-key-site_header [data-testid="stHorizontalBlock"] {
+    flex-wrap:nowrap !important; overflow-x:auto; gap:0.1rem !important;
+    align-items:center !important; scrollbar-width:none;
+  }
+  .st-key-site_header [data-testid="stHorizontalBlock"]::-webkit-scrollbar { display:none; }
+  .st-key-site_header [data-testid="stColumn"] {
+    flex:0 0 auto !important; width:auto !important; min-width:0 !important;
+  }
+  .st-key-site_header .brand-word { display:none; }
+  .st-key-site_header .brand-lockup { height:2rem; }
+  .st-key-site_header .brand-icon { width:2rem; height:2rem; border-radius:9px; }
+  .st-key-site_header .brand-icon svg { width:1.1rem; height:1.1rem; }
+  .st-key-site_header button {
+    width:auto !important; white-space:nowrap;
+    padding:0.4rem 0.55rem !important; min-height:2.1rem !important;
+    font-size:0.8rem !important;
+  }
+  .st-key-site_header .st-key-nav_launch button { padding:0.45rem 0.7rem !important; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-dashboard_filters) { top:3.85rem; }
   .home-hero { padding-top:1.8rem; }
   .st-key-feature_band, .st-key-cta_band { padding:1.6rem 1.3rem !important; }
   .preview-body { padding:1.1rem 1rem 0.9rem; }
