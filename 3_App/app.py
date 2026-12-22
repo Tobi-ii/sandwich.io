@@ -121,8 +121,47 @@ PLANS = {
     },
 }
 
-BRAND_SVG = """
-<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+# Seeded logins for the Phase 0 build. Passwords are stored as SHA-256 hashes,
+# not plaintext. Streamlit secrets (`[accounts.<username>]`) take precedence.
+SEED_ACCOUNTS = {
+    "fraiche": {
+        "name": "Fraiche",
+        "plan": "Growth",
+        "password_sha256": "b182e28a91bfd4d0a43083611091101be1973e2b3f89ab1a9d8710734a74b0d7",
+    },
+}
+
+
+def _password_digest(value):
+    return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+
+
+def _seed_login(username, password):
+    """Return (ok, display_name, plan) for configured/seeded accounts."""
+    key = (username or "").strip().lower()
+    pwd = password or ""
+    try:
+        configured = st.secrets.get("accounts", {})
+    except Exception:
+        configured = {}
+    if isinstance(configured, dict) and key in configured:
+        entry = configured[key]
+        stored = entry.get("password") if isinstance(entry, dict) else None
+        if stored is not None and hmac.compare_digest(
+            pwd.encode("utf-8"), str(stored).encode("utf-8")
+        ):
+            if isinstance(entry, dict):
+                return True, entry.get("name") or username, entry.get("plan") or "Growth"
+            return True, username, "Growth"
+    seed = SEED_ACCOUNTS.get(key)
+    if seed is not None and hmac.compare_digest(
+        _password_digest(pwd).encode("utf-8"), seed["password_sha256"].encode("utf-8")
+    ):
+        return True, seed.get("name") or username, seed.get("plan") or "Growth"
+    return False, username, None
+
+
+BRAND_SVG = """<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <path d="M3.5 9.2a8.5 8.5 0 0 1 17 0h-17Z" fill="white" opacity=".96"/>
   <path d="M4 12.1h16" stroke="white" stroke-width="1.7" stroke-linecap="round" opacity=".9"/>
   <path d="M4 14.9h16" stroke="white" stroke-width="1.7" stroke-linecap="round" opacity=".9"/>
@@ -531,12 +570,18 @@ def render_account():
                     ok = True
                     display = "Frainche"
                     plan = plan or "Growth"
-                elif username.lower() in ss.accounts:
-                    acc = ss.accounts[username.lower()]
-                    if hmac.compare_digest((pwd or "").encode("utf-8"), acc["password"].encode("utf-8")):
+                else:
+                    seed_ok, seed_display, seed_plan = _seed_login(username, pwd)
+                    if seed_ok:
                         ok = True
-                        display = acc.get("name") or username
-                        plan = acc.get("plan") or plan
+                        display = seed_display
+                        plan = seed_plan or plan
+                    elif username.lower() in ss.accounts:
+                        acc = ss.accounts[username.lower()]
+                        if hmac.compare_digest((pwd or "").encode("utf-8"), acc["password"].encode("utf-8")):
+                            ok = True
+                            display = acc.get("name") or username
+                            plan = acc.get("plan") or plan
                 if ok:
                     ss.authed = True
                     ss.user = display
