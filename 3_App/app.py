@@ -592,7 +592,6 @@ def render_account():
                     st.rerun()
                 else:
                     st.error("Invalid username or password.")
-            st.caption("Demo login: Frainche / resturanttest")
         else:
             st.markdown(
                 '<p class="auth-title">Create your account</p>'
