@@ -43,38 +43,9 @@ html, body, .stApp { font-family:var(--body); }
 a { color:var(--accent); }
 
 /* Keep the Streamlit chrome out of the way; we render our own header/footer.
-   The header stays in the DOM (transparent, zero height) so the sidebar
-   collapse/expand control remains usable when a dashboard filter panel is closed. */
-header[data-testid="stHeader"] {
-  display:block !important;
-  background:transparent !important;
-  height:0 !important;
-  min-height:0 !important;
-  pointer-events:none !important;
-}
-header[data-testid="stHeader"] [data-testid="stToolbar"] {
-  background:transparent !important;
-  pointer-events:none !important;
-  min-width:0 !important;
-}
-header[data-testid="stHeader"] [data-testid="stToolbar"] > div > div:last-child { display:none !important; }
-[data-testid="stDecoration"], #MainMenu, footer { display:none !important; }
-/* Floating "Filters" button, shown by Streamlit only while the sidebar is collapsed. */
-header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] {
-  position:fixed !important; left:1rem; bottom:1.1rem; top:auto; right:auto; z-index:1000000;
-  pointer-events:auto !important;
-  display:inline-flex !important; align-items:center; gap:0.35rem;
-  width:auto !important; height:auto !important;
-  background:#fff !important; border:1px solid var(--line) !important; border-radius:12px !important;
-  padding:0.55rem 0.8rem !important; box-shadow:0 8px 22px rgba(30,34,43,.16) !important;
-  color:var(--ink) !important;
-}
-header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]:hover {
-  border-color:var(--accent) !important; color:var(--accent) !important;
-}
-header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]::after {
-  content:"Filters"; font-family:var(--body); font-size:0.82rem; font-weight:600;
-}
+   Dashboard filters live in an in-page expander, so no sidebar toggle is needed. */
+header[data-testid="stHeader"] { display:none !important; }
+[data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer { display:none !important; }
 /* Style-only markdown blocks are zero-height but still consume a flex gap. */
 [data-testid="stElementContainer"]:has(style) { display:none !important; }
 
@@ -290,28 +261,29 @@ header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]::after {
 
 /* ---------- Pricing ---------- */
 .billing-wrap { display:flex; flex-direction:column; align-items:center; gap:0.55rem; margin:0 auto 2.1rem; }
-.st-key-billing_toggle { width:100%; margin:0 auto !important; align-items:center !important; }
-.st-key-billing_toggle [data-testid="stButtonGroup"] {
-  width:fit-content !important; margin:0 auto !important;
+.st-key-billing_toggle { max-width:340px; width:100%; margin:0 auto !important; }
+.st-key-billing_toggle [data-testid="stHorizontalBlock"] {
+  gap:4px !important; background:#fff !important; border:1px solid var(--line) !important;
+  border-radius:14px !important; padding:5px !important; box-shadow:var(--shadow-sm) !important;
 }
-.st-key-billing_toggle [data-testid="stButtonGroup"] > div {
-  background:#fff !important; border:1px solid var(--line) !important; border-radius:14px !important;
-  padding:5px !important; gap:4px !important; box-shadow:var(--shadow-sm);
-  display:inline-flex !important; align-items:center !important; justify-content:center !important;
+.st-key-billing_toggle [data-testid="stColumn"] { padding:0 !important; }
+.st-key-billing_toggle .stButton { margin:0 !important; }
+.st-key-billing_toggle button {
+  width:100% !important; min-height:2.7rem !important; border-radius:10px !important;
+  border:none !important; background:transparent !important; box-shadow:none !important;
+  color:var(--muted) !important; font-weight:600 !important; font-size:0.95rem !important;
+  padding:0.6rem 1.1rem !important; display:flex !important;
+  align-items:center !important; justify-content:center !important;
 }
-.st-key-billing_toggle [data-testid="stButtonGroup"] button {
-  border-radius:10px !important; border:none !important; color:var(--muted) !important;
-  font-weight:600 !important; font-size:0.95rem !important; padding:0.62rem 1.55rem !important;
-  min-height:2.7rem !important; min-width:7.5rem !important; background:transparent !important;
-  display:inline-flex !important; align-items:center !important; justify-content:center !important;
-}
-.st-key-billing_toggle [data-testid="stButtonGroup"] button p {
-  font-size:0.95rem !important; font-weight:600 !important; line-height:1 !important;
-}
-.st-key-billing_toggle [data-testid="stButtonGroup"] button[aria-checked="true"] {
+.st-key-billing_toggle button p { font-size:0.95rem !important; font-weight:600 !important; line-height:1 !important; }
+.st-key-billing_toggle button:hover { background:var(--page) !important; color:var(--ink) !important; }
+.st-key-billing_toggle button:hover p { color:var(--ink) !important; }
+.st-key-bill_monthly_on button, .st-key-bill_annual_on button,
+.st-key-bill_monthly_on button:hover, .st-key-bill_annual_on button:hover {
   background:var(--ink) !important; color:#fff !important;
 }
-.st-key-billing_toggle [data-testid="stButtonGroup"] button[aria-checked="true"] p { color:#fff !important; }
+.st-key-bill_monthly_on button p, .st-key-bill_annual_on button p,
+.st-key-bill_monthly_on button:hover p, .st-key-bill_annual_on button:hover p { color:#fff !important; }
 .billing-note { color:var(--muted); font-size:0.76rem; margin:0; }
 .billing-note b { color:var(--accent); }
 
@@ -452,32 +424,37 @@ header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]::after {
 .checkout-note { color:var(--muted); font-size:0.78rem; line-height:1.55; margin:0.85rem 0 0; }
 .checkout-note b { color:var(--ink); }
 
-/* ---------- Sidebar filters ---------- */
-section[data-testid="stSidebar"] {
-  background:#fff; border-right:1px solid var(--line);
+/* ---------- Dashboard filter panel (in-page expander) ---------- */
+.st-key-dashboard [data-testid="stExpander"] {
+  background:#fff !important; border:1px solid var(--line) !important;
+  border-radius:14px !important; box-shadow:var(--shadow-sm) !important;
+  margin:0 0 1rem !important;
 }
-section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { padding:1.4rem 1rem 2rem; }
-section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 {
-  font-family:var(--display); font-size:0.82rem; font-weight:700; letter-spacing:-.01em;
-  color:var(--ink); margin:0 0 0.6rem;
+.st-key-dashboard [data-testid="stExpander"] summary {
+  padding:0.6rem 0.95rem !important;
 }
-section[data-testid="stSidebar"] label p {
+.st-key-dashboard [data-testid="stExpander"] summary p {
+  font-family:var(--display); font-weight:700; font-size:0.86rem; color:var(--ink);
+}
+.st-key-dashboard [data-testid="stExpander"] [data-testid="stExpanderDetails"] {
+  padding:0.3rem 0.95rem 0.9rem !important;
+}
+.st-key-dashboard [data-testid="stExpander"] label p {
   font-size:0.65rem !important; font-weight:700 !important; text-transform:uppercase !important;
   letter-spacing:.06em !important; color:var(--muted) !important;
 }
-section[data-testid="stSidebar"] [data-baseweb="select"] > div {
+.st-key-dashboard [data-testid="stExpander"] [data-baseweb="select"] > div {
   border-radius:9px !important; border-color:var(--line) !important; background:#fff !important;
   min-height:38px; font-size:0.8rem;
 }
-section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
-  color:var(--muted) !important; font-size:0.72rem;
-}
-section[data-testid="stSidebar"] .stButton button {
+.st-key-dashboard [data-testid="stExpander"] .stButton button {
   border-radius:9px !important; border:1px solid var(--line) !important; background:#fff !important;
   color:var(--ink) !important; font-weight:600 !important; font-size:0.8rem !important;
-  padding:0.42rem 0.6rem !important; min-height:38px; box-shadow:none !important; width:100%;
+  padding:0.42rem 0.8rem !important; min-height:38px; box-shadow:none !important; width:auto !important;
 }
-section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--accent) !important; color:var(--accent) !important; }
+.st-key-dashboard [data-testid="stExpander"] .stButton button:hover {
+  border-color:var(--accent) !important; color:var(--accent) !important;
+}
 
 /* ---------- Dashboard cards, KPIs, tabs ---------- */
 .st-key-dashboard { margin-top:0.35rem; }

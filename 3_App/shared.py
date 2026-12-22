@@ -47,37 +47,42 @@ def _state_context(options):
     )
 
 
-def filters(df, expand=False):
-    """Render the shared, collapsible filter panel and return filtered df + context (PRD FR-5)."""
+def filters(df, expand=True):
+    """Render the shared, collapsible in-page filter panel and return filtered df + context (PRD FR-5)."""
     options = filter_options(df)
     date_min, date_max = options["date_min"], options["date_max"]
     active_label = f"Filters \u00b7 {_state_context(options).active_count} active"
 
-    with st.sidebar.expander(active_label, expanded=expand):
-        if date_min is not None and date_max is not None:
-            default_range = (date_min, date_max)
-            picked = st.date_input(
-                "Date range",
-                value=default_range,
-                min_value=date_min,
-                max_value=date_max,
-                key="sel_DateRange",
-            )
-            if isinstance(picked, (tuple, list)) and len(picked) == 2:
-                range_start, range_end = picked[0], picked[1]
-            elif isinstance(picked, (tuple, list)) and len(picked) == 1:
-                range_start = range_end = picked[0]
-            elif picked is not None and not isinstance(picked, (tuple, list)):
-                range_start = range_end = picked
+    with st.expander(active_label, expanded=expand):
+        cols = st.columns([1.65, 1.9, 1.35, 1.2, 1.35], gap="small")
+        with cols[0]:
+            if date_min is not None and date_max is not None:
+                default_range = (date_min, date_max)
+                picked = st.date_input(
+                    "Date range",
+                    value=default_range,
+                    min_value=date_min,
+                    max_value=date_max,
+                    key="sel_DateRange",
+                )
+                if isinstance(picked, (tuple, list)) and len(picked) == 2:
+                    range_start, range_end = picked[0], picked[1]
+                elif isinstance(picked, (tuple, list)) and len(picked) == 1:
+                    range_start = range_end = picked[0]
+                elif picked is not None and not isinstance(picked, (tuple, list)):
+                    range_start = range_end = picked
+                else:
+                    range_start, range_end = date_min, date_max
             else:
-                range_start, range_end = date_min, date_max
-        else:
-            range_start, range_end = None, None
-
-        st.multiselect("Category", options["categories"], key="sel_Categories")
-        st.multiselect("Payment", options["payments"], key="sel_Payments")
-        st.multiselect("Daypart", options["dayparts"], key="sel_Dayparts")
-        st.multiselect("Weekday", options["weekdays"], key="sel_Weekdays")
+                range_start, range_end = None, None
+        with cols[1]:
+            st.multiselect("Category", options["categories"], key="sel_Categories")
+        with cols[2]:
+            st.multiselect("Payment", options["payments"], key="sel_Payments")
+        with cols[3]:
+            st.multiselect("Daypart", options["dayparts"], key="sel_Dayparts")
+        with cols[4]:
+            st.multiselect("Weekday", options["weekdays"], key="sel_Weekdays")
 
         sel_categories = st.session_state.get("sel_Categories") or []
         sel_payments = st.session_state.get("sel_Payments") or []
@@ -96,7 +101,7 @@ def filters(df, expand=False):
         )
         st.button(
             "Clear filters",
-            use_container_width=True,
+            key="clear_filters_btn",
             on_click=_reset_filter_keys,
         )
 

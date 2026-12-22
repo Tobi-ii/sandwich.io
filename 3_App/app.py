@@ -22,7 +22,7 @@ from sqlite_store import SqliteStore
 import costs as costs_lib
 import expenses as expenses_lib
 
-st.set_page_config(page_title="Sandwich", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Sandwich", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
 
 ss = st.session_state
@@ -399,17 +399,18 @@ def render_pricing():
         """,
         unsafe_allow_html=True,
     )
+    period = ss.get("billing_period", "Monthly")
     with st.container(key="billing_toggle"):
-        st.segmented_control(
-            "Billing period",
-            ["Monthly", "Annual"],
-            key="billing_period",
-            label_visibility="collapsed",
-        )
+        bc1, bc2 = st.columns(2, gap="small")
+        for col, label, value in ((bc1, "Monthly", "Monthly"), (bc2, "Annual", "Annual")):
+            active = period == value
+            with col:
+                with st.container(key=f"bill_{value.lower()}_{'on' if active else 'off'}"):
+                    if st.button(label, key=f"bill_{value.lower()}", width="stretch"):
+                        ss.billing_period = value
+                        st.rerun()
     st.markdown('<p class="billing-note" style="text-align:center;margin:0.55rem 0 2rem">Save <b>20%</b> with annual billing</p>',
                 unsafe_allow_html=True)
-
-    period = ss.get("billing_period", "Monthly")
     cols = st.columns(3, gap="medium")
     for col, (name, plan) in zip(cols, PLANS.items()):
         with col:
@@ -1575,9 +1576,6 @@ def render_workspace():
 
 # ---- App shell ----
 page = ss.get("page", "Home")
-hide_sidebar = page in ("Home", "Pricing", "Account") or (page == "Workspace" and not ss.get("begun", False))
-if hide_sidebar:
-    st.markdown("<style>section[data-testid='stSidebar']{display:none;}</style>", unsafe_allow_html=True)
 
 if page in ("Home", "Pricing", "Account"):
     page_style("public")
