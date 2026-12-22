@@ -42,9 +42,39 @@ html, body, .stApp { font-family:var(--body); }
 }
 a { color:var(--accent); }
 
-/* Keep the Streamlit chrome out of the way; we render our own header/footer. */
-header[data-testid="stHeader"] { display:none !important; }
-[data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer { display:none !important; }
+/* Keep the Streamlit chrome out of the way; we render our own header/footer.
+   The header stays in the DOM (transparent, zero height) so the sidebar
+   collapse/expand control remains usable when a dashboard filter panel is closed. */
+header[data-testid="stHeader"] {
+  display:block !important;
+  background:transparent !important;
+  height:0 !important;
+  min-height:0 !important;
+  pointer-events:none !important;
+}
+header[data-testid="stHeader"] [data-testid="stToolbar"] {
+  background:transparent !important;
+  pointer-events:none !important;
+  min-width:0 !important;
+}
+header[data-testid="stHeader"] [data-testid="stToolbar"] > div > div:last-child { display:none !important; }
+[data-testid="stDecoration"], #MainMenu, footer { display:none !important; }
+/* Floating "Filters" button, shown by Streamlit only while the sidebar is collapsed. */
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] {
+  position:fixed !important; left:1rem; bottom:1.1rem; top:auto; right:auto; z-index:1000000;
+  pointer-events:auto !important;
+  display:inline-flex !important; align-items:center; gap:0.35rem;
+  width:auto !important; height:auto !important;
+  background:#fff !important; border:1px solid var(--line) !important; border-radius:12px !important;
+  padding:0.55rem 0.8rem !important; box-shadow:0 8px 22px rgba(30,34,43,.16) !important;
+  color:var(--ink) !important;
+}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]:hover {
+  border-color:var(--accent) !important; color:var(--accent) !important;
+}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"]::after {
+  content:"Filters"; font-family:var(--body); font-size:0.82rem; font-weight:600;
+}
 /* Style-only markdown blocks are zero-height but still consume a flex gap. */
 [data-testid="stElementContainer"]:has(style) { display:none !important; }
 
@@ -89,7 +119,7 @@ header[data-testid="stHeader"] { display:none !important; }
 .st-key-site_header .st-key-nav_launch button:hover { background:#0F1218 !important; color:#fff !important; }
 .st-key-site_header .st-key-nav_launch button p { color:#fff !important; }
 
-.brand-lockup { display:flex; align-items:center; gap:0.62rem; }
+.brand-lockup { display:flex; align-items:center; gap:0.62rem; height:2.15rem; }
 .brand-icon {
   width:2.15rem; height:2.15rem; border-radius:11px; background:var(--accent);
   display:flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0;
@@ -260,15 +290,23 @@ header[data-testid="stHeader"] { display:none !important; }
 
 /* ---------- Pricing ---------- */
 .billing-wrap { display:flex; flex-direction:column; align-items:center; gap:0.55rem; margin:0 auto 2.1rem; }
-.st-key-billing_toggle { max-width:280px; width:100%; margin:0 auto !important; }
+.st-key-billing_toggle { width:100%; margin:0 auto !important; align-items:center !important; }
+.st-key-billing_toggle [data-testid="stButtonGroup"] {
+  width:fit-content !important; margin:0 auto !important;
+}
 .st-key-billing_toggle [data-testid="stButtonGroup"] > div {
-  background:#fff !important; border:1px solid var(--line) !important; border-radius:12px !important;
-  padding:4px !important; gap:2px !important; box-shadow:var(--shadow-sm);
+  background:#fff !important; border:1px solid var(--line) !important; border-radius:14px !important;
+  padding:5px !important; gap:4px !important; box-shadow:var(--shadow-sm);
+  display:inline-flex !important; align-items:center !important; justify-content:center !important;
 }
 .st-key-billing_toggle [data-testid="stButtonGroup"] button {
-  border-radius:9px !important; border:none !important; color:var(--muted) !important;
-  font-weight:600 !important; font-size:0.82rem !important; padding:0.42rem 0.9rem !important;
-  min-height:2.1rem !important; background:transparent !important;
+  border-radius:10px !important; border:none !important; color:var(--muted) !important;
+  font-weight:600 !important; font-size:0.95rem !important; padding:0.62rem 1.55rem !important;
+  min-height:2.7rem !important; min-width:7.5rem !important; background:transparent !important;
+  display:inline-flex !important; align-items:center !important; justify-content:center !important;
+}
+.st-key-billing_toggle [data-testid="stButtonGroup"] button p {
+  font-size:0.95rem !important; font-weight:600 !important; line-height:1 !important;
 }
 .st-key-billing_toggle [data-testid="stButtonGroup"] button[aria-checked="true"] {
   background:var(--ink) !important; color:#fff !important;
@@ -339,6 +377,9 @@ header[data-testid="stHeader"] { display:none !important; }
   box-shadow:var(--shadow-xl) !important;
 }
 .st-key-checkout_card { max-width:500px; }
+.st-key-auth_card .brand-lockup, .st-key-checkout_card .brand-lockup {
+  justify-content:center; margin:0 auto 1rem;
+}
 .auth-brand { display:flex; align-items:center; gap:0.55rem; margin-bottom:1.15rem; }
 .auth-title { font-family:var(--display); font-weight:800; font-size:1.5rem; letter-spacing:-.035em; color:var(--ink); margin:0 0 0.32rem; }
 .auth-sub { color:var(--muted); font-size:0.85rem; line-height:1.5; margin:0 0 1.15rem; }
@@ -574,10 +615,7 @@ section[data-testid="stSidebar"] .stButton button:hover { border-color:var(--acc
   background:transparent;
 }
 .footer-inner { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
-.footer-brand { display:flex; align-items:center; gap:0.5rem; }
-.footer-brand .brand-icon { width:1.7rem; height:1.7rem; border-radius:8px; }
-.footer-brand .brand-icon svg { width:0.95rem; height:0.95rem; }
-.footer-brand .brand-word { font-size:1.05rem; }
+.footer-brand { display:flex; align-items:center; gap:0.62rem; height:2.15rem; }
 .footer-copy { color:var(--muted); font-size:0.74rem; line-height:1.5; }
 
 @media (max-width: 900px) {

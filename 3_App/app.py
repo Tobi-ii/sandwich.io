@@ -22,7 +22,7 @@ from sqlite_store import SqliteStore
 import costs as costs_lib
 import expenses as expenses_lib
 
-st.set_page_config(page_title="Sandwich", layout="wide")
+st.set_page_config(page_title="Sandwich", layout="wide", initial_sidebar_state="collapsed")
 st.markdown(CSS, unsafe_allow_html=True)
 
 ss = st.session_state
@@ -203,10 +203,6 @@ def top_nav():
                 if st.button("Sign out", key="nav_signout", width="stretch"):
                     sign_out()
         else:
-            with cols[4]:
-                if st.button("Sign in", key="nav_signin", width="stretch"):
-                    ss.account_mode = "Sign in"
-                    navigate("Account")
             with cols[5]:
                 if st.button("Get started", key="nav_launch", width="stretch"):
                     ss.account_mode = "Create account"
@@ -219,7 +215,7 @@ def site_footer():
         st.markdown(
             f'<div class="footer-inner">{logo_html(footer=True)}'
             '<div class="footer-copy">&copy; 2026 Sandwich &middot; Restaurant intelligence for independent kitchens.'
-            ' &nbsp;Demo build &mdash; no real payments are taken.</div></div>',
+            '</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -383,7 +379,7 @@ def render_home():
         with cta1:
             st.markdown(
                 '<p class="cta-band-title">Ready to see your own numbers?</p>'
-                '<p class="cta-band-sub">Start with a demo account, upload a CSV, and keep the dashboard that follows.</p>',
+                '<p class="cta-band-sub">Create an account, upload a CSV, and keep the dashboard that follows.</p>',
                 unsafe_allow_html=True,
             )
         with cta2:
@@ -398,7 +394,7 @@ def render_pricing():
           <span class="eyebrow-text">Pricing</span>
           <h1>Simple plans that scale with you</h1>
           <p>Every plan includes POS CSV upload, the cost book, and all six analytics dashboards.
-          Pick a plan to start a demo sign-up.</p>
+          Pick a plan to get started.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -445,10 +441,6 @@ def render_pricing():
                         ss.account_mode = "Create account"
                         ss.checkout = False
                         navigate("Account")
-    st.markdown(
-        '<p class="pricing-foot">Demo pricing page: plans are illustrative and no real payment is taken.</p>',
-        unsafe_allow_html=True,
-    )
 
 
 def render_account():
@@ -465,12 +457,13 @@ def render_account():
             st.markdown(
                 f'<div class="checkout-line"><span>Account</span><b>{p["email"]}</b></div>'
                 f'<div class="checkout-line"><span>Plan</span><b>{p["plan"]} &middot; {p.get("billing", "Monthly")}</b></div>'
-                f'<div class="checkout-total"><span>Due today</span><span>\u20a6{price:,}</span></div>',
+                f'<div class="checkout-line"><span>After 14-day trial</span><b>\u20a6{price:,}/month</b></div>'
+                f'<div class="checkout-total"><span>Due today</span><span>\u20a60</span></div>',
                 unsafe_allow_html=True,
             )
             c1, c2 = st.columns(2, gap="small")
             with c1:
-                if st.button(f"Pay \u20a6{price:,} (demo checkout)", key="pay_demo", width="stretch"):
+                if st.button("Start free trial", key="pay_demo", width="stretch"):
                     ss.accounts[p["email"].strip().lower()] = {
                         "name": p["name"],
                         "password": p["password"],
@@ -490,7 +483,7 @@ def render_account():
                     ss.checkout = False
                     st.rerun()
             st.markdown(
-                '<p class="checkout-note"><b>Demo checkout only.</b> No card is charged and nothing leaves this browser session.</p>',
+                '<p class="checkout-note">No card is charged today. Change plans any time from the workspace.</p>',
                 unsafe_allow_html=True,
             )
         return
@@ -557,7 +550,7 @@ def render_account():
         else:
             st.markdown(
                 '<p class="auth-title">Create your account</p>'
-                '<p class="auth-sub">Set up a demo workspace in under a minute.</p>',
+                '<p class="auth-sub">Set up your workspace in under a minute.</p>',
                 unsafe_allow_html=True,
             )
             plan_names = list(PLANS.keys())
@@ -573,7 +566,7 @@ def render_account():
                 if not full_name.strip() or "@" not in (email or "") or not pwd:
                     st.warning("Enter your name, a valid email, and a password.")
                 elif email.strip().lower() in ss.accounts:
-                    st.error("An account with that email already exists in this demo session.")
+                    st.error("An account with that email already exists.")
                 else:
                     ss.pending_signup = {
                         "name": full_name.strip(),
@@ -585,7 +578,7 @@ def render_account():
                     ss.pending_plan = plan
                     ss.checkout = True
                     st.rerun()
-            st.caption("Demo only: accounts live in this browser session and no payment is taken.")
+            st.caption("Accounts are stored in this browser session.")
 
 
 # ---- Dashboard ----
@@ -1524,7 +1517,7 @@ def render_workspace():
             <div class="page-head">
               <span class="eyebrow-text">My data</span>
               <h1>Sign in to use your own data</h1>
-              <p>Your upload and analytics workspace is protected by a demo login.</p>
+              <p>Your upload and analytics workspace is protected by a login.</p>
             </div>
             """,
             unsafe_allow_html=True,
