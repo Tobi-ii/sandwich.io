@@ -9,6 +9,7 @@ plotly>=5.22,<7.0
 
 # Reporting
 reportlab>=4.1,<5.0
+pypdf>=4.2,<7.0
 
 # Testing
 pytest>=8.0,<9.0

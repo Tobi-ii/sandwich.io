@@ -1,0 +1,4 @@
+M5 - PDF performance evidence
+Full build (raw baseline -> measures + six page snapshots + PDF): 0.91 s; 43,139 bytes
+App path (snapshots already built for screen -> PDF): 0.18 s; 43,139 bytes
+Pages: 6; target <= 15 s and <= 10 MB: PASS

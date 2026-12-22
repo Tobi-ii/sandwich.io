@@ -18,7 +18,7 @@ Product logic lives here. Nothing in this folder imports Streamlit or renders an
 | `dashboard.py` | Pure data builders for the six dashboard pages (PRD §9) | M4 done |
 | `demo_data.py` | Deterministic synthetic demo dataset (no client data) | Done |
 | `insights.py` | Deterministic observations from filtered data (FR-8) | Not implemented |
-| `export_pdf.py` | Six-page ReportLab report | Planned M5 |
+| `reporting.py` | Six-page PDF report, filtered sales/ranked-menu CSV exports, filter description and file names | M5 done |
 | `tests/` | pytest suite and fixtures | M0 onward |
 
 ## Rules
@@ -37,7 +37,7 @@ cd C:\Users\USER\Downloads\Sandwich
 pytest 1_Scripts\tests -q
 ```
 
-Expected: **61 passed** (M0–M2, M1 ingestion, M3 costs/expenses/gate, M4 pages/filters).
+Expected: **69 passed** (M0–M2, M1 ingestion, M3 costs/expenses/gate, M4 pages/filters, M5 reporting/export).
 
 Fixtures for bad uploads belong in `1_Scripts\tests\fixtures\` and must cover the eight blocking cases in the PRD (M1).
 

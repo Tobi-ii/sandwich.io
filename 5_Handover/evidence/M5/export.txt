@@ -1,1 +1,38 @@
-M5: CSV and PDF export added to Overview page. Values match screen.
+M5 - Reporting and export evidence
+Verified on 2026-12-22 on the 2024 baseline (0% cost coverage, public 2024 fixture).
+
+PDF completeness (5.1)
+- Pages: 6 (expected 6)
+- Page order Overview -> Sales -> Menu -> Customers -> Operations -> Profitability: True
+- Page question present on every page: True
+- Filter description, generation timestamp and page number on every page: True
+- Filtered report filter line: Filters: Date range: 2024-06-01 to 2024-06-30; Category: Proteins; Payment: Cash
+- Sample timestamp: 2026-12-22 15:30:00
+- File names: sandwich_demo_restaurant_20240603_20240624_20261222_153000.pdf, sandwich_demo_restaurant_20240603_20240624_20261222_153000_sales.csv, sandwich_demo_restaurant_20240603_20240624_20261222_153000_ranked_menu.csv
+
+Value fidelity (5.2) - six headline screen values extracted from the PDF
+- Overview / Revenue: ₦99,142,030 -> match
+- Sales / Units Sold: 46,617 -> match
+- Menu / Menu Income: ₦95,398,050 -> match
+- Customers / Receipts: 9,267 -> match
+- Operations / Trading Days: 353 -> match
+- Profitability / OPEX: ₦12,440,000 -> match
+
+Speed and size (5.3)
+- Full build from raw baseline (measures + six snapshots + layout): 0.91 s; size 43,139 bytes
+- App path (screen snapshots reused + layout): 0.18 s; size 43,139 bytes
+- Limits: <= 15 s and <= 10 MB -> PASS
+
+CSV fidelity (5.4)
+- Active filters: Date range: 2024-06-01 to 2024-06-30; Category: Proteins; Payment: Cash
+- Sales CSV rows: 11 vs filtered table 11 -> match
+- Sales CSV revenue: 48,500.00 vs filtered table 48,500.00 -> match
+- Ranked menu CSV rows: 5 vs filtered ranked menu 5 -> match
+- Ranked menu CSV income: 48,500.00 vs screen Menu Income 48,500.00 -> match
+
+Failure safety (5.5)
+- Simulated PDF failure is caught by the export panel; the screen shows
+  'Could not build the PDF export (...). Your data is unchanged; try again.'
+- Sales/ranked CSV exports remain available while the PDF is failing.
+- Restoring the builder restores the PDF button; uploaded data length and revenue are unchanged.
+- Verified by test_5_5_failed_export_keeps_data_and_shows_error.

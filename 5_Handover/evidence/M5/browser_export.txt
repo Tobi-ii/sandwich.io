@@ -1,0 +1,6 @@
+M5 - Browser check: export panel at 1440x900 desktop and 390x844 mobile
+
+DESKTOP: {"vw": 1418, "bar": {"x": 142, "y": 1877, "w": 1124, "h": 103}, "overflowX": false, "docScrollW": 1418, "buttons": [{"t": "Download six-page PDF", "x": 159, "y": 1924, "w": 353, "h": 40, "overflow": false}, {"t": "Download sales CSV", "x": 528, "y": 1924, "w": 353, "h": 40, "overflow": false}, {"t": "Download ranked menu CSV", "x": 896, "y": 1924, "w": 353, "h": 40, "overflow": false}], "clipped": [], "oneRow": true, "stacked": false}
+MOBILE: {"vw": 390, "bar": {"x": 16, "y": 3576, "w": 358, "h": 264}, "overflowX": false, "docScrollW": 390, "buttons": [{"t": "Download six-page PDF", "x": 31, "y": 3664, "w": 329, "h": 43, "overflow": false}, {"t": "Download sales CSV", "x": 31, "y": 3723, "w": 329, "h": 43, "overflow": false}, {"t": "Download ranked menu CSV", "x": 31, "y": 3782, "w": 329, "h": 43, "overflow": false}], "clipped": [], "oneRow": false, "stacked": true}
+
+Result: three export buttons sit in one row on desktop, stack full-width on mobile, none clipped/overflowing; no horizontal page overflow at either viewport.

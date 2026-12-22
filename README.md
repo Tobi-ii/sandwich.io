@@ -18,8 +18,8 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
 | Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload → review → costs → six-tab dashboard with collapsible shared filters (`3_App\app.py`) |
-| Automated tests | `python -m pytest -q` → 61 passed |
-| Milestone evidence | `M0`–`M5` folders exist; **M0, M1, M2 and M3 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is incomplete |
+| Automated tests | `python -m pytest -q` → 69 passed |
+| Milestone evidence | `M0`–`M5` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\evidence\M5\` |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
 
@@ -36,11 +36,11 @@ Demo login for the local build: **`Frainche`** / **`resturanttest`**.
 | M2 — Metric parity | Complete | Evidence saved in `5_Handover\evidence\M2\parity.md`; 39/39 measures unit-tested and matched to `golden_2024.json`; breakdowns, OPEX monthly allocation, gate and ranks verified |
 | M3 — Costs/expenses/gate | Complete | Evidence saved in `5_Handover\evidence\M3\evidence.md`; SQLite persistence + edit history, cost book search/sort/bulk paste, expense entry with spread + daily preview, gate boundaries, coverage realism (top 30 = 55.19%, top 71 = 80.33%), negative-margin confirmation and discount honesty all verified |
 | M4 — Six pages/filters | Implemented; 4.3 manual pending | Evidence saved in `5_Handover\evidence\M4\evidence.md` (`browser_layout.txt`, `performance.txt`); 30/30 filter propagation, 6/6 pages, no internal scrollbars at 1280x720/1440x900, empty states, warm performance, cross-page consistency and colour discipline verified; **4.3 requires 3 non-technical testers to answer each page's question unaided (>= 2/3 per page)** |
-| M5 — Reporting/export | Partial | CSV downloads exist; the six-page PDF export is not implemented; `M5\export.txt` is stale |
+| M5 — Reporting/export | Complete | Evidence saved in `5_Handover\evidence\M5\evidence.md` (`export.txt`, `performance.txt`); six-page PDF in PRD page order with active filters/timestamp, KPI parity with screen, filtered sales CSV and ranked-menu CSV with deterministic names, ≤15 s / ≤10 MB, and failure-safe export panel verified |
 | M6 — Private rehearsal | Blocked | Needs explicit user approval and the private 2025/2026 files |
 | M7 — Owner pilot | Not started | Runs only after M6 passes |
 
-**Next up, in order:** M4 4.3 manual question test sign-off → M5 PDF export → M6 (with approval) → M7.
+**Next up, in order:** M4 4.3 manual question test sign-off → M6 (with approval) → M7.
 
 ---
 
@@ -64,7 +64,7 @@ Demo login for the local build: **`Frainche`** / **`resturanttest`**.
 
    Expected: `33222 99142030.0`
 
-5. Review `5_Handover\evidence\` and continue at the first incomplete gate — M4's only remaining item is the manual 4.3 question test (3 non-technical testers); automated checks 4.1–4.2 and 4.4–4.8 pass. Do not start M5 before that sign-off exists.
+5. Review `5_Handover\evidence\` and continue at the first incomplete gate — M4's only remaining item is the manual 4.3 question test (3 non-technical testers); automated checks 4.1-4.2 and 4.4-4.8 pass. M5 is complete; do not start M6 until the user approves the private rehearsal.
 
 ---
 
@@ -121,7 +121,7 @@ Sandwich\
 | M2 | 39 measures + parity tests | 39/39 match the golden fixture | Evidence saved |
 | M3 | Cost book + expenses + gate | Correct at 0/40/94.9/95/100% | Evidence saved |
 | M4 | Six pages + filters | 3 testers answer each page's question | Automated KPIs pass; 4.3 manual pending |
-| M5 | PDF + CSV export | Values match the screen | CSV only; PDF missing |
+| M5 | PDF + CSV export | Values match the screen | Complete; evidence saved |
 | M6 | Private 2025/2026 rehearsal | No crash, no unexplained warning, 2024 still passes | Blocked |
 | M7 | Owner pilot | 5–6 of the seven pilot KPIs | Not started |
 

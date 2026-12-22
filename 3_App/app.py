@@ -1,4 +1,5 @@
 import os, sys, hashlib, hmac, html
+from datetime import datetime
 import pandas as pd
 import streamlit as st
 
@@ -9,7 +10,7 @@ from ingest import validate as _validate, same_period
 from metrics import all_measures, revenue_by_month, cost_coverage_detail
 from dashboard import (
     overview_data, sales_data, menu_data, customers_data,
-    operations_data, profitability_data,
+    operations_data, profitability_data, build_page_data,
 )
 from ui_components import (
     empty_state, kpi_grid, gate_panel, chart_card, chart_empty,
@@ -21,6 +22,7 @@ from demo_data import build_demo_data
 from sqlite_store import SqliteStore
 import costs as costs_lib
 import expenses as expenses_lib
+import reporting as reporting_lib
 
 st.set_page_config(page_title="Sandwich", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
@@ -634,7 +636,85 @@ def render_dashboard(df, ex, demo=False):
 
 
 def _money(value):
-    return f"\u20a6{value:,.0f}"
+    return reporting_lib.format_money(value)
+
+
+def _restaurant_name(demo=False):
+    if demo:
+        return reporting_lib.DEFAULT_RESTAURANT
+    return ss.get("user") or reporting_lib.DEFAULT_RESTAURANT
+
+
+def _export_panel(fdf, ex, ctx, m, snapshots, demo):
+    restaurant = _restaurant_name(demo)
+    generated = datetime.now()
+    pdf_bytes = pdf_error = None
+    sales_bytes = sales_error = None
+    ranked_bytes = ranked_error = None
+    try:
+        pdf_bytes = reporting_lib.build_report_pdf(
+            fdf, ex, ctx,
+            restaurant_name=restaurant,
+            generated_at=generated,
+            measures=m,
+            page_data=snapshots,
+        )
+    except Exception as exc:  # keep data intact, show a recoverable error
+        pdf_error = str(exc) or exc.__class__.__name__
+    try:
+        sales_bytes = reporting_lib.build_sales_csv(fdf)
+    except Exception as exc:
+        sales_error = str(exc) or exc.__class__.__name__
+    try:
+        ranked_df = (snapshots.get("Menu") or {}).get("ranked_menu")
+        ranked_bytes = reporting_lib.build_ranked_menu_csv(ranked_df)
+    except Exception as exc:
+        ranked_error = str(exc) or exc.__class__.__name__
+
+    with st.container(key="export_bar"):
+        st.markdown(
+            '<div class="export-head"><b>Export this view</b>'
+            '<span>PDF has six pages with the active filters and timestamp; '
+            'CSV files use the current filters.</span></div>',
+            unsafe_allow_html=True,
+        )
+        e1, e2, e3 = st.columns(3, gap="small")
+        with e1:
+            if pdf_bytes is not None:
+                st.download_button(
+                    "Download six-page PDF",
+                    pdf_bytes,
+                    file_name=reporting_lib.export_filename("pdf", restaurant, fdf, ctx, generated),
+                    mime="application/pdf",
+                    key="download_pdf",
+                    width="stretch",
+                )
+            else:
+                st.error(f"Could not build the PDF export ({pdf_error}). Your data is unchanged; try again.")
+        with e2:
+            if sales_bytes is not None:
+                st.download_button(
+                    "Download sales CSV",
+                    sales_bytes,
+                    file_name=reporting_lib.export_filename("sales", restaurant, fdf, ctx, generated),
+                    mime="text/csv",
+                    key="download_sales_csv",
+                    width="stretch",
+                )
+            else:
+                st.error(f"Could not build the sales CSV ({sales_error}). Your data is unchanged; try again.")
+        with e3:
+            if ranked_bytes is not None:
+                st.download_button(
+                    "Download ranked menu CSV",
+                    ranked_bytes,
+                    file_name=reporting_lib.export_filename("ranked_menu", restaurant, fdf, ctx, generated),
+                    mime="text/csv",
+                    key="download_overview_ranked_menu",
+                    width="stretch",
+                )
+            else:
+                st.error(f"Could not build the ranked menu CSV ({ranked_error}). Your data is unchanged; try again.")
 
 
 def _bar_card(title, series, horizontal=False, height=240, empty_message="No data for the current filters."):
@@ -682,18 +762,11 @@ def _top_dishes_table(top_dishes):
     }, columns=columns)
 
 
-def _render_overview_page(fdf, ex, ctx, m):
-    data = overview_data(fdf, ex, ctx, measures=m)
+def _render_overview_page(fdf, ex, ctx, m, data=None, snapshots=None, demo=False):
+    data = data if data is not None else overview_data(fdf, ex, ctx, measures=m)
     cov = data["coverage"]
-    page_question("How is the restaurant performing?")
-    kpi_grid([
-        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
-        {"label": "Receipts", "value": f"{m['Receipts']:,}"},
-        {"label": "Avg Ticket", "value": _money(m["Avg Ticket"]) if m["Avg Ticket"] is not None else "\u2014"},
-        {"label": "Revenue per Trading Day",
-         "value": _money(m["Revenue per Trading Day"]) if m["Revenue per Trading Day"] else "\u2014"},
-        {"label": "Cost Status", "value": m["Cost Status"], "small": True},
-    ], columns=5)
+    page_question(reporting_lib.PAGE_QUESTIONS["Overview"])
+    kpi_grid(reporting_lib.page_kpi_cards("Overview", data, m, ctx), columns=5)
     gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
     r = st.columns([1.35, 1.0])
     with r[0]:
@@ -710,17 +783,14 @@ def _render_overview_page(fdf, ex, ctx, m):
             "Ranked globally by Menu Income; Revenue is sales before discounts.",
         )
     st.caption("Sales before discounts.")
+    if snapshots is not None:
+        _export_panel(fdf, ex, ctx, m, snapshots, demo)
 
 
-def _render_sales_page(fdf, ex, ctx, m):
-    data = sales_data(fdf, ex, ctx, measures=m)
-    page_question("Where is revenue coming from?")
-    kpi_grid([
-        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
-        {"label": "Units Sold", "value": f"{m['Units Sold']:,.0f}"},
-        {"label": "Avg Selling Price",
-         "value": _money(data["avg_selling_price"]) if data["avg_selling_price"] is not None else "\u2014"},
-    ], columns=3)
+def _render_sales_page(fdf, ex, ctx, m, data=None):
+    data = data if data is not None else sales_data(fdf, ex, ctx, measures=m)
+    page_question(reporting_lib.PAGE_QUESTIONS["Sales"])
+    kpi_grid(reporting_lib.page_kpi_cards("Sales", data, m, ctx), columns=3)
     r = st.columns(2)
     with r[0]:
         _bar_card("Revenue by category", data["revenue_by_category"], horizontal=True, height=250)
@@ -744,17 +814,10 @@ def _render_sales_page(fdf, ex, ctx, m):
     table_card("Category \u00d7 payment revenue matrix", formatted_matrix, "Revenue in \u20a6.")
 
 
-def _render_menu_page(fdf, ex, ctx, m):
-    data = menu_data(fdf, ex, ctx, measures=m)
-    page_question("Which products are performing?")
-    kpi_grid([
-        {"label": "Menu Income", "value": _money(m["Menu Income"]), "tone": "accent"},
-        {"label": "Menu Units", "value": f"{m['Menu Units']:,.0f}"},
-        {"label": "Avg Menu Price",
-         "value": _money(m["Avg Menu Price"]) if m["Avg Menu Price"] is not None else "\u2014"},
-        {"label": "Menu Share",
-         "value": f"{m['Menu Share']:.1%}" if m["Menu Share"] is not None else "\u2014"},
-    ], columns=4)
+def _render_menu_page(fdf, ex, ctx, m, data=None, demo=False):
+    data = data if data is not None else menu_data(fdf, ex, ctx, measures=m)
+    page_question(reporting_lib.PAGE_QUESTIONS["Menu"])
+    kpi_grid(reporting_lib.page_kpi_cards("Menu", data, m, ctx), columns=4)
     r = st.columns(2)
     with r[0]:
         _bar_card("Top 8 dishes by Menu Income", data["top_income_series"], horizontal=True, height=250)
@@ -795,26 +858,21 @@ def _render_menu_page(fdf, ex, ctx, m):
         f"Showing top {min(25, len(ranked))} of {len(ranked)} dishes; the full ranked menu is available as CSV.",
     )
     if not ranked_csv.empty:
+        generated = datetime.now()
+        restaurant = _restaurant_name(demo)
         st.download_button(
             "Download ranked menu CSV",
-            ranked_csv.to_csv(index=False).encode("utf-8-sig"),
-            file_name="sandwich_ranked_menu.csv",
+            reporting_lib.build_ranked_menu_csv(ranked_csv),
+            file_name=reporting_lib.export_filename("ranked_menu", restaurant, fdf, ctx, generated),
             mime="text/csv",
             key="download_ranked_menu",
         )
 
 
-def _render_customers_page(fdf, ex, ctx, m):
-    data = customers_data(fdf, ex, ctx, measures=m)
-    page_question("Who is buying?")
-    kpi_grid([
-        {"label": "Receipts", "value": f"{m['Receipts']:,}", "tone": "accent"},
-        {"label": "Avg Ticket", "value": _money(m["Avg Ticket"]) if m["Avg Ticket"] is not None else "\u2014"},
-        {"label": "Items per Receipt",
-         "value": f"{data['items_per_receipt']:.2f}" if data["items_per_receipt"] is not None else "\u2014"},
-        {"label": "Menu Items per Receipt",
-         "value": f"{m['Menu Items per Receipt']:.2f}" if m["Menu Items per Receipt"] is not None else "\u2014"},
-    ], columns=4)
+def _render_customers_page(fdf, ex, ctx, m, data=None):
+    data = data if data is not None else customers_data(fdf, ex, ctx, measures=m)
+    page_question(reporting_lib.PAGE_QUESTIONS["Customers"])
+    kpi_grid(reporting_lib.page_kpi_cards("Customers", data, m, ctx), columns=4)
     r = st.columns(2)
     with r[0]:
         _bar_card("Receipts by payment", data["receipts_by_payment"], horizontal=True, height=240)
@@ -824,14 +882,10 @@ def _render_customers_page(fdf, ex, ctx, m):
     st.caption("No customer identity exists in the data; this page describes baskets, not people.")
 
 
-def _render_operations_page(fdf, ex, ctx, m):
-    data = operations_data(fdf, ex, ctx, measures=m)
-    page_question("When and how is the restaurant operating?")
-    kpi_grid([
-        {"label": "Trading Days", "value": f"{m['Trading Days']:,}", "tone": "accent"},
-        {"label": "Best Weekday", "value": m["Best Weekday"] or "\u2014"},
-        {"label": "Peak Hour", "value": m["Peak Hour"] or "\u2014"},
-    ], columns=3)
+def _render_operations_page(fdf, ex, ctx, m, data=None):
+    data = data if data is not None else operations_data(fdf, ex, ctx, measures=m)
+    page_question(reporting_lib.PAGE_QUESTIONS["Operations"])
+    kpi_grid(reporting_lib.page_kpi_cards("Operations", data, m, ctx), columns=3)
     r = st.columns(2)
     with r[0]:
         _bar_card("Revenue per trading day by weekday", data["weekday_per_trading_day"], height=240)
@@ -856,56 +910,15 @@ def _render_operations_page(fdf, ex, ctx, m):
 
 
 def _format_pnl_table(pl):
-    columns = ["Month", "Revenue", "COGS", "Gross Profit", "OPEX", "Net Profit"]
-    if pl is None or pl.empty:
-        return pd.DataFrame(columns=columns)
-    def cell(value):
-        return "\u2014" if value is None or pd.isna(value) else _money(value)
-    return pd.DataFrame({
-        "Month": pl["Month"],
-        "Revenue": pl["Revenue"].map(_money),
-        "COGS": pl["COGS"].map(cell),
-        "Gross Profit": pl["Gross Profit"].map(cell),
-        "OPEX": pl["OPEX"].map(_money),
-        "Net Profit": pl["Net Profit"].map(cell),
-    }, columns=columns)
+    return reporting_lib.format_pnl_table(pl)
 
 
-def _render_profitability_page(fdf, ex, ctx, m):
-    data = profitability_data(fdf, ex, ctx, measures=m)
+def _render_profitability_page(fdf, ex, ctx, m, data=None):
+    data = data if data is not None else profitability_data(fdf, ex, ctx, measures=m)
     cov = data["coverage"]
-    page_question("How much is the business actually making?")
+    page_question(reporting_lib.PAGE_QUESTIONS["Profitability"])
     gate_panel(cov["coverage"], uncosted_items=cov["uncosted_items"])
-    gp = m["Gross Profit"]
-    net = m["Net Profit"]
-    gm = m["Gross Margin %"]
-    nm = m["Net Margin %"]
-    locked_reason = "Locked until 95.00% cost coverage"
-    net_reason = (
-        "Blank: Category, Payment, or Daypart filter active"
-        if ctx.blocks_net_profit() else locked_reason
-    )
-    kpi_grid([
-        {"label": "Revenue", "value": _money(m["Revenue"]), "tone": "accent"},
-        {"label": "OPEX", "value": _money(m["OPEX"])},
-        {"label": "After OPEX, before food cost", "value": _money(m["After OPEX, before food cost"])},
-        {"label": "Cost Coverage %", "value": f"{m['Cost Coverage %']:.2%}", "caption": "target 95.00%"},
-        {"label": "Gross Profit",
-         "value": _money(gp) if gp is not None else "\u2014",
-         "caption": None if gp is not None else locked_reason,
-         "tone": ("positive" if gp >= 0 else "negative") if gp is not None else None},
-        {"label": "Gross Margin %",
-         "value": f"{gm:.1%}" if gm is not None else "\u2014",
-         "caption": None if gm is not None else locked_reason},
-        {"label": "Net Profit",
-         "value": _money(net) if net is not None else "\u2014",
-         "caption": None if net is not None else net_reason,
-         "tone": ("positive" if net >= 0 else "negative") if net is not None else None},
-        {"label": "Net Margin %",
-         "value": f"{nm:.1%}" if nm is not None else "\u2014",
-         "caption": None if nm is not None else net_reason},
-        {"label": "Cost Status", "value": m["Cost Status"], "small": True},
-    ], columns=4)
+    kpi_grid(reporting_lib.page_kpi_cards("Profitability", data, m, ctx), columns=4)
 
     pnl_table = data["pnl_by_month"]
     pnl_caption = "Gated cells below 95.00% cost coverage render as \u2014."
@@ -943,19 +956,24 @@ def _render_dashboard_body(df, ex, demo=False):
         )
         st.stop()
     m = all_measures(fdf, ex, ctx)
+    snapshots = {
+        page: build_page_data(page, fdf, ex, ctx, measures=m)
+        for page in ("Overview", "Sales", "Menu", "Customers", "Operations", "Profitability")
+    }
     tabs = st.tabs(["Overview", "Sales", "Menu", "Customers", "Operations", "Profitability"])
     with tabs[0]:
-        _render_overview_page(fdf, ex, ctx, m)
+        _render_overview_page(fdf, ex, ctx, m, data=snapshots["Overview"],
+                              snapshots=snapshots, demo=demo)
     with tabs[1]:
-        _render_sales_page(fdf, ex, ctx, m)
+        _render_sales_page(fdf, ex, ctx, m, data=snapshots["Sales"])
     with tabs[2]:
-        _render_menu_page(fdf, ex, ctx, m)
+        _render_menu_page(fdf, ex, ctx, m, data=snapshots["Menu"], demo=demo)
     with tabs[3]:
-        _render_customers_page(fdf, ex, ctx, m)
+        _render_customers_page(fdf, ex, ctx, m, data=snapshots["Customers"])
     with tabs[4]:
-        _render_operations_page(fdf, ex, ctx, m)
+        _render_operations_page(fdf, ex, ctx, m, data=snapshots["Operations"])
     with tabs[5]:
-        _render_profitability_page(fdf, ex, ctx, m)
+        _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
 
 
 def render_public_analytics():
