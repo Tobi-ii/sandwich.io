@@ -544,6 +544,44 @@ header[data-testid="stHeader"] { display:none !important; }
   [class*="st-key-expense_row_"] .stButton button { opacity:1; transform:none; }
 }
 
+/* ---------- Grouped expense summary (monthly accordions) ---------- */
+.expense-summary {
+  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.55rem;
+  margin:0.5rem 0 0.85rem;
+}
+.expense-summary > div {
+  border:1px solid var(--line); border-radius:11px; background:#fff;
+  padding:0.55rem 0.75rem; box-shadow:var(--shadow-sm);
+}
+.expense-summary span {
+  display:block; color:var(--muted); font-size:0.62rem; font-weight:700;
+  letter-spacing:.065em; text-transform:uppercase; line-height:1.3;
+}
+.expense-summary b {
+  display:block; margin-top:0.12rem; color:var(--ink); font-size:0.98rem;
+  font-weight:650; font-variant-numeric:tabular-nums;
+}
+.expense-group-label {
+  color:var(--muted); font-size:0.64rem; font-weight:700; letter-spacing:.065em;
+  text-transform:uppercase; margin:0 0 0.4rem;
+}
+[class*="st-key-expense_month_"] [data-testid="stExpander"] {
+  border:1px solid var(--line) !important; border-radius:11px !important;
+  background:#fff !important; box-shadow:none !important; margin-bottom:0.4rem !important;
+  overflow:hidden;
+}
+[class*="st-key-expense_month_"] [data-testid="stExpander"] summary {
+  padding:0.58rem 0.8rem !important;
+}
+[class*="st-key-expense_month_"] [data-testid="stExpander"] summary p {
+  font-family:var(--body); font-weight:600 !important; font-size:0.83rem !important;
+  color:var(--ink) !important; margin:0; font-variant-numeric:tabular-nums;
+}
+[class*="st-key-expense_month_"] [data-testid="stExpander"] [data-testid="stExpanderDetails"] {
+  padding:0.1rem 0.8rem 0.55rem !important;
+  border-top:1px solid var(--line-soft);
+}
+
 .st-key-dashboard .stTabs { margin-top:0.15rem; }
 .st-key-dashboard .stTabs [data-baseweb="tab-list"],
 .st-key-dashboard .stTabs [role="tablist"] {

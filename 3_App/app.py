@@ -259,7 +259,7 @@ def site_footer():
         )
 
 
-STEPS = ["Upload", "Review data", "Add costs", "Explore"]
+STEPS = ["Upload", "Review data", "Costs & expenses", "Explore"]
 
 
 def steps_html(current):
@@ -1027,12 +1027,17 @@ def render_upload_flow():
         .check.fix { border-left-color:#C62828; } .check.fix .tag { color:#C62828; }
         .check.note { border-left-color:#4B5563; } .check.note .tag { color:#4B5563; }
         .foot { color:#6B7280; font-size:.88rem; margin-top:1.2rem; }
+        .costs-context { border:1px solid #E3E5E8; border-radius:9px; padding:.55rem .8rem; background:#FAFAFB; color:#4B5563; font-size:.84rem; margin:.45rem 0 .9rem; }
+        .costs-context b { color:#1F2328; }
         </style>
         """,
         unsafe_allow_html=True,
     )
+    _flow_step = ss.get("step", 0) if ss.raw is not None else 0
     st.markdown('<h1 class="brand">Sandwich</h1>', unsafe_allow_html=True)
-    st.markdown('<p class="lede">Load a sales export and check it before you analyse it.</p>', unsafe_allow_html=True)
+    _flow_lede = ("Add costs and expenses for this file."
+                  if _flow_step == 2 else "Load a sales export and check it before you analyse it.")
+    st.markdown(f'<p class="lede">{_flow_lede}</p>', unsafe_allow_html=True)
 
     if ss.get("pending_upload"):
         p = ss.pending_upload
@@ -1098,83 +1103,103 @@ def render_upload_flow():
                     report.summary.get("first"),
                     report.summary.get("last"),
                 )
-            if not ss.begun:
+            if not ss.begun and ss.get("step", 0) < 1:
                 ss.step = 1
-    st.markdown(steps_html(ss.get("step", 0)), unsafe_allow_html=True)
+    step = ss.get("step", 1)
+    st.markdown(steps_html(step), unsafe_allow_html=True)
 
-    if ss.uploaded_df is not None and not ss.get("reupload_open"):
-        if st.button("Upload a different file", key="reupload_btn"):
-            ss.reupload_open = True
-            st.rerun()
-    if ss.get("reupload_open"):
-        f2 = st.file_uploader("Choose a different sales export (CSV)", type="csv", key="reupload_file")
-        if f2 is not None:
-            take(f2, prompt_same_period=True)
+    if step <= 1:
+        if ss.uploaded_df is not None and not ss.get("reupload_open"):
+            if st.button("Upload a different file", key="reupload_btn"):
+                ss.reupload_open = True
+                st.rerun()
+        if ss.get("reupload_open"):
+            f2 = st.file_uploader("Choose a different sales export (CSV)", type="csv", key="reupload_file")
+            if f2 is not None:
+                take(f2, prompt_same_period=True)
 
-    s = report.summary
-    if s:
-        def period(a, b):
-            if a.year == b.year:
-                return f"{a.day} {a:%b} to {b.day} {a:%b %Y}"
-            return f"{a.day} {a:%b %Y} to {b.day} {b:%b %Y}"
-        money = lambda x: f"\u20a6{x:,.0f}"
-        note = ("Revenue before discounts. Quantity \u00d7 price equals the line total on all {:,} lines.".format(s["lines"])
-                if s["totals_match"] else
-                "Revenue before discounts. Some lines do not add up; see the checks below.")
-        st.markdown(f'<div class="hero"><div class="figure">{money(s["revenue"])}</div>'
-                    f'<div class="note">{note}</div></div>', unsafe_allow_html=True)
+        s = report.summary
+        if s:
+            def period(a, b):
+                if a.year == b.year:
+                    return f"{a.day} {a:%b} to {b.day} {a:%b %Y}"
+                return f"{a.day} {a:%b %Y} to {b.day} {b:%b %Y}"
+            money = lambda x: f"\u20a6{x:,.0f}"
+            note = ("Revenue before discounts. Quantity \u00d7 price equals the line total on all {:,} lines.".format(s["lines"])
+                    if s["totals_match"] else
+                    "Revenue before discounts. Some lines do not add up; see the checks below.")
+            st.markdown(f'<div class="hero"><div class="figure">{money(s["revenue"])}</div>'
+                        f'<div class="note">{note}</div></div>', unsafe_allow_html=True)
+            st.markdown(
+                '<dl class="facts">'
+                f'<div><dt>Receipts</dt><dd>{s["receipts"]:,}</dd></div>'
+                f'<div><dt>Sales lines</dt><dd>{s["lines"]:,}</dd></div>'
+                f'<div><dt>Period</dt><dd>{period(s["first"], s["last"])}</dd></div>'
+                f'<div><dt>Days with sales</dt><dd>{s["days_with_sales"]:,} of {s["days_in_range"]:,}</dd></div>'
+                '</dl>',
+                unsafe_allow_html=True,
+            )
+
+        n_fix = sum(c.status == "fix" for c in report.checks)
+        n_rev = sum(c.status == "review" for c in report.checks)
+        if n_fix:
+            verdict = f"{n_fix} {'problem' if n_fix == 1 else 'problems'} to fix before you can continue."
+        elif n_rev:
+            verdict = f"Ready to continue. {n_rev} {'item' if n_rev == 1 else 'items'} worth a look first."
+        else:
+            verdict = "Ready to continue. Every check passed."
+
+        st.markdown('<h2 class="sec">Data checks</h2>', unsafe_allow_html=True)
+        st.markdown(f'<p class="verdict">{verdict}</p>', unsafe_allow_html=True)
+
+        TAGS = {"pass": "Passed", "review": "Review", "fix": "Fix", "note": "Note"}
         st.markdown(
-            '<dl class="facts">'
-            f'<div><dt>Receipts</dt><dd>{s["receipts"]:,}</dd></div>'
-            f'<div><dt>Sales lines</dt><dd>{s["lines"]:,}</dd></div>'
-            f'<div><dt>Period</dt><dd>{period(s["first"], s["last"])}</dd></div>'
-            f'<div><dt>Days with sales</dt><dd>{s["days_with_sales"]:,} of {s["days_in_range"]:,}</dd></div>'
-            '</dl>',
+            "".join(
+                f'<div class="check {c.status}"><div class="tag">{TAGS[c.status]}</div>'
+                f'<div><div class="ttl">{c.title}</div><div class="txt">{c.detail}</div></div></div>'
+                for c in report.checks
+            ),
             unsafe_allow_html=True,
         )
 
-    n_fix = sum(c.status == "fix" for c in report.checks)
-    n_rev = sum(c.status == "review" for c in report.checks)
-    if n_fix:
-        verdict = f"{n_fix} {'problem' if n_fix == 1 else 'problems'} to fix before you can continue."
-    elif n_rev:
-        verdict = f"Ready to continue. {n_rev} {'item' if n_rev == 1 else 'items'} worth a look first."
-    else:
-        verdict = "Ready to continue. Every check passed."
+        for i, c in enumerate(report.checks):
+            if c.rows is not None and len(c.rows):
+                with st.expander(f"Show {c.rows_label} ({len(c.rows):,})"):
+                    preview = c.rows.head(20)
+                    cols = list(preview.columns)
+                    lines = ["| " + " | ".join(str(c) for c in cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
+                    for _, r in preview.iterrows():
+                        lines.append("| " + " | ".join(str(v) for v in r.values) + " |")
+                    st.markdown("\n".join(lines))
+                    if len(c.rows) > 20:
+                        st.caption("... {} more rows in the CSV download.".format(len(c.rows) - 20))
+                    st.download_button("Download as CSV", c.rows.to_csv(index=False).encode("utf-8-sig"),
+                                       file_name=f"{c.title.lower().replace(' ', '_')}.csv", mime="text/csv", key=f"dl{i}")
 
-    st.markdown('<h2 class="sec">Data checks</h2>', unsafe_allow_html=True)
-    st.markdown(f'<p class="verdict">{verdict}</p>', unsafe_allow_html=True)
-
-    TAGS = {"pass": "Passed", "review": "Review", "fix": "Fix", "note": "Note"}
-    st.markdown(
-        "".join(
-            f'<div class="check {c.status}"><div class="tag">{TAGS[c.status]}</div>'
-            f'<div><div class="ttl">{c.title}</div><div class="txt">{c.detail}</div></div></div>'
-            for c in report.checks
-        ),
-        unsafe_allow_html=True,
-    )
-
-    for i, c in enumerate(report.checks):
-        if c.rows is not None and len(c.rows):
-            with st.expander(f"Show {c.rows_label} ({len(c.rows):,})"):
-                preview = c.rows.head(20)
-                cols = list(preview.columns)
-                lines = ["| " + " | ".join(str(c) for c in cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
-                for _, r in preview.iterrows():
-                    lines.append("| " + " | ".join(str(v) for v in r.values) + " |")
-                st.markdown("\n".join(lines))
-                if len(c.rows) > 20:
-                    st.caption("... {} more rows in the CSV download.".format(len(c.rows) - 20))
-                st.download_button("Download as CSV", c.rows.to_csv(index=False).encode("utf-8-sig"),
-                                   file_name=f"{c.title.lower().replace(' ', '_')}.csv", mime="text/csv", key=f"dl{i}")
-
-    step = ss.get("step", 0)
-    if step <= 1:
         if st.button("Continue to costs", type="primary", disabled=not report.ok_to_continue):
             ss.step = 2
             st.rerun()
     elif step == 2:
+        step_summary = report.summary
+        context_bits = []
+        if ss.name:
+            context_bits.append(f"<b>{html.escape(str(ss.name))}</b>")
+        if step_summary:
+            context_bits.append(html.escape(_period_label((step_summary["first"], step_summary["last"]))))
+            context_bits.append(f"\u20a6{step_summary['revenue']:,.0f} revenue")
+            context_bits.append(f"{step_summary['receipts']:,} receipts")
+        cc1, cc2 = st.columns([3.6, 1.1], vertical_alignment="center")
+        with cc1:
+            st.markdown('<h2 class="sec">Costs &amp; expenses</h2>', unsafe_allow_html=True)
+            if context_bits:
+                st.markdown(
+                    f'<div class="costs-context">{" &middot; ".join(context_bits)}</div>',
+                    unsafe_allow_html=True,
+                )
+        with cc2:
+            if st.button("Back to review", key="back_to_review", width="stretch"):
+                ss.step = 1
+                st.rerun()
         store = get_store()
         book = costs_lib.build_cost_book(ss.uploaded_df)
         store.ensure_menu_items(book)
@@ -1427,56 +1452,91 @@ def render_upload_flow():
                 st.rerun()
 
         if ss.expenses:
+            def _expense_ts(item):
+                raw_when = item.get("date")
+                try:
+                    ts = pd.Timestamp(raw_when)
+                    return None if pd.isna(ts) else ts
+                except (TypeError, ValueError):
+                    return None
+
+            def _expense_value(item):
+                raw_amt = item.get("amount")
+                try:
+                    return 0.0 if raw_amt is None or pd.isna(raw_amt) else float(raw_amt)
+                except (TypeError, ValueError):
+                    return 0.0
+
+            total_expenses = sum(_expense_value(it) for it in ss.expenses)
+            month_groups = {}
+            for idx, item in enumerate(ss.expenses):
+                ts = _expense_ts(item)
+                mk = ts.strftime("%Y-%m") if ts is not None else "undated"
+                month_groups.setdefault(mk, []).append((idx, item))
+            month_keys = sorted([k for k in month_groups if k != "undated"], reverse=True)
+            if "undated" in month_groups:
+                month_keys.append("undated")
             with st.container(key="expense_table"):
-                hc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
-                with hc[0]:
-                    st.markdown('<div class="expense-head">Expense</div>', unsafe_allow_html=True)
-                with hc[1]:
-                    st.markdown('<div class="expense-head">Category</div>', unsafe_allow_html=True)
-                with hc[2]:
-                    st.markdown('<div class="expense-head">Date</div>', unsafe_allow_html=True)
-                with hc[3]:
-                    st.markdown('<div class="expense-head">Spread</div>', unsafe_allow_html=True)
-                with hc[4]:
-                    st.markdown('<div class="expense-head expense-amount">Amount</div>', unsafe_allow_html=True)
-                for i, item in enumerate(ss.expenses):
-                    with st.container(key=f"expense_row_{i}"):
-                        rc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
-                        with rc[0]:
-                            st.markdown(
-                                f'<div class="expense-cell">{html.escape(item.get("name", ""))}</div>',
-                                unsafe_allow_html=True,
-                            )
-                        with rc[1]:
-                            st.markdown(
-                                f'<div class="expense-cell expense-cat">{html.escape(item.get("category", ""))}</div>',
-                                unsafe_allow_html=True,
-                            )
-                        with rc[2]:
-                            when = item.get("date")
-                            when_text = when.strftime("%d %b %Y") if hasattr(when, "strftime") else "\u2014"
-                            st.markdown(f'<div class="expense-cell expense-cat">{when_text}</div>', unsafe_allow_html=True)
-                        with rc[3]:
-                            st.markdown(
-                                f'<div class="expense-cell expense-cat">{html.escape(item.get("spread", "day"))}</div>',
-                                unsafe_allow_html=True,
-                            )
-                        with rc[4]:
-                            amount = item.get("amount")
-                            amount_text = (
-                                f"\u20a6{float(amount):,.0f}" if amount is not None and pd.notna(amount) else "\u2014"
-                            )
-                            st.markdown(
-                                f'<div class="expense-cell expense-amount">{amount_text}</div>',
-                                unsafe_allow_html=True,
-                            )
-                        with rc[5]:
-                            if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
-                                removed = ss.expenses.pop(i)
-                                if removed.get("id") is not None:
-                                    store.delete_expense(int(removed["id"]))
-                                sync_uploaded_expenses()
-                                st.rerun()
+                st.markdown(
+                    '<div class="expense-summary">'
+                    f'<div><span>Total expenses</span><b>\u20a6{total_expenses:,.0f}</b></div>'
+                    f'<div><span>Entries</span><b>{len(ss.expenses):,}</b></div>'
+                    f'<div><span>Months covered</span><b>{len([k for k in month_keys if k != "undated"]):,}</b></div>'
+                    '</div>'
+                    '<div class="expense-group-label">Expenses by month \u2014 expand a month to view or remove entries</div>',
+                    unsafe_allow_html=True,
+                )
+                for mk in month_keys:
+                    entries = month_groups[mk]
+                    month_total = sum(_expense_value(it) for _, it in entries)
+                    month_label = (pd.Timestamp(mk + "-01").strftime("%B %Y")
+                                   if mk != "undated" else "Undated")
+                    safe_key = mk.replace("-", "_")
+                    with st.container(key=f"expense_month_{safe_key}"):
+                        month_summary = (
+                            f"{month_label}  \u00b7  {len(entries)} "
+                            f"{'entry' if len(entries) == 1 else 'entries'}  \u00b7  "
+                            f"\u20a6{month_total:,.0f}"
+                        )
+                        with st.expander(month_summary):
+                            for i, item in entries:
+                                with st.container(key=f"expense_row_{i}"):
+                                    rc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
+                                    with rc[0]:
+                                        st.markdown(
+                                            f'<div class="expense-cell">{html.escape(item.get("name", ""))}</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                    with rc[1]:
+                                        st.markdown(
+                                            f'<div class="expense-cell expense-cat">{html.escape(item.get("category", ""))}</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                    with rc[2]:
+                                        when = item.get("date")
+                                        when_text = when.strftime("%d %b %Y") if hasattr(when, "strftime") else "\u2014"
+                                        st.markdown(f'<div class="expense-cell expense-cat">{when_text}</div>', unsafe_allow_html=True)
+                                    with rc[3]:
+                                        st.markdown(
+                                            f'<div class="expense-cell expense-cat">{html.escape(item.get("spread", "day"))}</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                    with rc[4]:
+                                        amount = item.get("amount")
+                                        amount_text = (
+                                            f"\u20a6{float(amount):,.0f}" if amount is not None and pd.notna(amount) else "\u2014"
+                                        )
+                                        st.markdown(
+                                            f'<div class="expense-cell expense-amount">{amount_text}</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                    with rc[5]:
+                                        if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
+                                            removed = ss.expenses.pop(i)
+                                            if removed.get("id") is not None:
+                                                store.delete_expense(int(removed["id"]))
+                                            sync_uploaded_expenses()
+                                            st.rerun()
             with st.expander("Edit expense ledger"):
                 ledger_rows = []
                 for item in ss.expenses:
