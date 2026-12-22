@@ -105,7 +105,55 @@ header[data-testid="stHeader"] { display:none !important; }
 }
 
 /* ---------- Public hero (Home) ---------- */
-.home-hero { text-align:center; max-width:800px; margin:1.2rem auto 0; padding:2.6rem 0 0.4rem; }
+.hero-stage { position:relative; isolation:isolate; }
+.hero-bg {
+  position:absolute; z-index:0; left:50%; top:50%;
+  width:min(1120px,100%); transform:translate(-50%,-50%);
+  opacity:.76; pointer-events:none; user-select:none;
+}
+.hero-bg svg { display:block; width:100%; height:auto; overflow:visible; }
+.hero-stage::before {
+  content:""; position:absolute; z-index:1; left:50%; top:48%;
+  width:min(740px,100%); height:112%; transform:translate(-50%,-50%);
+  pointer-events:none;
+  background:radial-gradient(closest-side, rgba(246,247,249,.84) 0%, rgba(246,247,249,.72) 48%, rgba(246,247,249,0) 100%);
+}
+.sandwich-layer {
+  animation:hero-layer-lift 1.05s cubic-bezier(.2,.75,.25,1) var(--delay,0s) both;
+}
+.sandwich-float {
+  animation:hero-layer-float 7s ease-in-out calc(var(--delay,0s) + 1.25s) infinite alternate;
+}
+.hero-label { animation:hero-label-in .55s ease var(--label-delay,.8s) both; }
+.hero-label line { stroke:#C6CDD7; stroke-width:1.2; stroke-dasharray:2 4; }
+.hero-label circle { fill:#FFFFFF; stroke:#AEB7C2; stroke-width:1.4; }
+.hero-label text {
+  font-family:var(--body); font-size:12px; font-weight:700; letter-spacing:.08em; fill:#2F3744;
+}
+@keyframes hero-layer-lift {
+  from { transform:translateY(var(--stack,0px)); }
+  to { transform:translateY(0); }
+}
+@keyframes hero-layer-float {
+  from { transform:translateY(0); }
+  to { transform:translateY(var(--drift,-3px)); }
+}
+@keyframes hero-label-in {
+  from { opacity:0; transform:translateX(var(--label-from,0px)); }
+  to { opacity:1; transform:translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sandwich-layer, .sandwich-float, .hero-label { animation:none !important; }
+  .sandwich-layer, .sandwich-float { transform:none !important; }
+}
+@media (max-width: 1020px) {
+  .hero-bg .hero-label { display:none; }
+  .hero-bg { opacity:.5; }
+}
+.home-hero {
+  position:relative; z-index:2;
+  text-align:center; max-width:800px; margin:1.2rem auto 0; padding:2.6rem 0 0.4rem;
+}
 .hero-pill {
   display:inline-flex; align-items:center; gap:0.48rem;
   background:var(--accent-light); border:1px solid var(--accent-border);
@@ -697,6 +745,7 @@ header[data-testid="stHeader"] { display:none !important; }
     flex:1 1 100% !important; width:100% !important; min-width:0 !important;
   }
   .home-hero { padding-top:1.8rem; }
+  .hero-bg { opacity:.5; }
   .st-key-feature_band, .st-key-cta_band { padding:1.6rem 1.3rem !important; }
   .preview-body { padding:1.1rem 1rem 0.9rem; }
   .st-key-auth_card, .st-key-checkout_card { padding:1.5rem 1.3rem 1.2rem !important; }

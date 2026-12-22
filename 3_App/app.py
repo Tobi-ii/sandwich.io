@@ -318,11 +318,100 @@ def take(f, prompt_same_period=False):
 def render_home():
     st.markdown(
         """
-        <div class="home-hero">
-          <div class="hero-pill"><span class="dot"></span>Business Intelligence, Unpacked</div>
-          <h1 class="hero-title">See what's actually <span class="accent">inside</span> your numbers.</h1>
-          <p class="hero-sub">Upload your restaurant POS sales, add unit costs, and see exactly where
-          revenue, margin, and operating cost are hiding. Six clear dashboards, built for independent kitchens.</p>
+        <div class="hero-stage">
+          <div class="hero-bg" aria-hidden="true">
+            <svg viewBox="0 0 1120 430" role="presentation" focusable="false" xmlns="http://www.w3.org/2000/svg">
+              <g class="sandwich-layer hero-layer-topbun" style="--stack:148px;--delay:.04s">
+                <g class="sandwich-float" style="--drift:-4px;--float-delay:0s">
+                  <path d="M406 132 C406 82 462 54 560 54 C658 54 714 82 714 132 C714 139 709 143 701 143 L419 143 C411 143 406 139 406 132 Z" fill="#E9B26B" stroke="#C98A45" stroke-width="2"/>
+                  <path d="M414 128 C448 116 500 112 560 112 C620 112 672 116 706 128" fill="none" stroke="#C98A45" stroke-width="1.4" opacity=".55"/>
+                  <ellipse cx="470" cy="112" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(-20 470 112)"/>
+                  <ellipse cx="512" cy="88" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(-12 512 88)"/>
+                  <ellipse cx="560" cy="78" rx="7" ry="2.6" fill="#FFF3D6"/>
+                  <ellipse cx="608" cy="88" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(12 608 88)"/>
+                  <ellipse cx="650" cy="112" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(20 650 112)"/>
+                  <ellipse cx="536" cy="106" rx="6" ry="2.3" fill="#FFF3D6" transform="rotate(-6 536 106)"/>
+                  <ellipse cx="590" cy="104" rx="6" ry="2.3" fill="#FFF3D6" transform="rotate(7 590 104)"/>
+                </g>
+              </g>
+              <g class="sandwich-layer hero-layer-lettuce" style="--stack:110px;--delay:.1s">
+                <g class="sandwich-float" style="--drift:3px;--float-delay:.3s">
+                  <path d="M396 186 C410 168 430 168 446 182 C462 170 482 170 498 184 C514 170 534 170 550 184 C566 170 586 170 602 184 C618 170 638 170 654 184 C670 170 690 170 706 184 C714 176 720 180 724 186 L718 204 C704 214 688 212 676 202 C662 214 642 214 628 202 C614 214 594 214 580 202 C566 214 546 214 532 202 C518 214 498 214 484 202 C470 214 450 214 436 202 C424 212 408 212 400 202 Z" fill="#8FBF7F" stroke="#6A9C5C" stroke-width="2"/>
+                  <path d="M436 188 C452 196 468 196 484 188 M516 190 C532 198 548 198 564 190 M596 190 C612 198 628 198 644 190" fill="none" stroke="#6A9C5C" stroke-width="1.4" opacity=".55"/>
+                </g>
+              </g>
+              <g class="sandwich-layer hero-layer-tomato" style="--stack:78px;--delay:.16s">
+                <g class="sandwich-float" style="--drift:-3px;--float-delay:.6s">
+                  <rect x="422" y="216" width="276" height="32" rx="16" fill="#E27D60" stroke="#C45F46" stroke-width="2"/>
+                  <rect x="434" y="223" width="252" height="18" rx="9" fill="#EE9A80" opacity=".65"/>
+                  <ellipse cx="470" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
+                  <ellipse cx="520" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
+                  <ellipse cx="570" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
+                  <ellipse cx="620" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
+                  <ellipse cx="662" cy="232" rx="6" ry="3" fill="#F8D3A6"/>
+                </g>
+              </g>
+              <g class="sandwich-layer hero-layer-cheese" style="--stack:50px;--delay:.22s">
+                <g class="sandwich-float" style="--drift:3px;--float-delay:.9s">
+                  <path d="M408 262 Q408 258 412 258 L708 258 Q712 258 712 262 L712 280 L688 280 C684 296 670 300 666 288 C664 280 658 280 652 280 L588 280 C584 300 566 305 562 288 C560 280 554 280 548 280 L486 280 C482 298 466 302 462 288 C460 280 454 280 448 280 L408 280 Z" fill="#F2C14E" stroke="#D3A12F" stroke-width="2"/>
+                  <circle cx="510" cy="268" r="4.2" fill="#E3AE35"/>
+                  <circle cx="616" cy="268" r="5" fill="#E3AE35"/>
+                  <circle cx="668" cy="270" r="2.8" fill="#E3AE35"/>
+                </g>
+              </g>
+              <g class="sandwich-layer hero-layer-patty" style="--stack:20px;--delay:.28s">
+                <g class="sandwich-float" style="--drift:-3px;--float-delay:1.2s">
+                  <rect x="418" y="310" width="284" height="34" rx="17" fill="#8D6040" stroke="#6F472B" stroke-width="2"/>
+                  <path d="M446 320 H674 M446 328 H674 M446 336 H674" stroke="#6F472B" stroke-width="3" stroke-linecap="round" stroke-dasharray="22 16" opacity=".5"/>
+                  <circle cx="452" cy="314" r="1.6" fill="#B98862"/>
+                  <circle cx="520" cy="312" r="1.4" fill="#B98862"/>
+                  <circle cx="640" cy="313" r="1.6" fill="#B98862"/>
+                </g>
+              </g>
+              <g class="sandwich-layer hero-layer-bottombun" style="--stack:0px;--delay:.34s">
+                <g class="sandwich-float" style="--drift:2px;--float-delay:1.5s">
+                  <path d="M414 364 L706 364 L706 386 C706 398 697 406 685 408 L435 408 C423 406 414 398 414 386 Z" fill="#E5A85E" stroke="#C48643" stroke-width="2"/>
+                  <path d="M426 376 H694" stroke="#C48643" stroke-width="1.4" opacity=".5"/>
+                </g>
+              </g>
+              <g class="hero-label hero-label-left" style="--label-delay:.82s;--label-from:8px">
+                <line x1="162" y1="98" x2="394" y2="98"/>
+                <circle cx="404" cy="98" r="3.2"/>
+                <text x="148" y="102" text-anchor="end">TOP BUN</text>
+              </g>
+              <g class="hero-label hero-label-right" style="--label-delay:.9s;--label-from:-8px">
+                <line x1="716" y1="186" x2="956" y2="186"/>
+                <circle cx="716" cy="186" r="3.2"/>
+                <text x="970" y="190" text-anchor="start">LETTUCE</text>
+              </g>
+              <g class="hero-label hero-label-left" style="--label-delay:.98s;--label-from:8px">
+                <line x1="162" y1="232" x2="404" y2="232"/>
+                <circle cx="404" cy="232" r="3.2"/>
+                <text x="148" y="236" text-anchor="end">TOMATO</text>
+              </g>
+              <g class="hero-label hero-label-right" style="--label-delay:1.06s;--label-from:-8px">
+                <line x1="716" y1="278" x2="956" y2="278"/>
+                <circle cx="716" cy="278" r="3.2"/>
+                <text x="970" y="282" text-anchor="start">CHEESE</text>
+              </g>
+              <g class="hero-label hero-label-left" style="--label-delay:1.14s;--label-from:8px">
+                <line x1="162" y1="327" x2="398" y2="327"/>
+                <circle cx="404" cy="327" r="3.2"/>
+                <text x="148" y="331" text-anchor="end">PATTY</text>
+              </g>
+              <g class="hero-label hero-label-right" style="--label-delay:1.22s;--label-from:-8px">
+                <line x1="716" y1="384" x2="956" y2="384"/>
+                <circle cx="716" cy="384" r="3.2"/>
+                <text x="970" y="388" text-anchor="start">BOTTOM BUN</text>
+              </g>
+            </svg>
+          </div>
+          <div class="home-hero">
+            <div class="hero-pill"><span class="dot"></span>Business Intelligence, Unpacked</div>
+            <h1 class="hero-title">See what's actually <span class="accent">inside</span> your numbers.</h1>
+            <p class="hero-sub">Upload your restaurant POS sales, add unit costs, and see exactly where
+            revenue, margin, and operating cost are hiding. Six clear dashboards, built for independent kitchens.</p>
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
