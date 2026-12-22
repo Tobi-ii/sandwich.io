@@ -41,6 +41,8 @@ html, body, .stApp { font-family:var(--body); }
   font-family:var(--display); letter-spacing:-.02em;
 }
 a { color:var(--accent); }
+/* Streamlit injects invisible anchors next to headings; remove them from the hit target. */
+a[aria-label="Link to heading"] { display:none !important; pointer-events:none !important; }
 
 /* Keep the Streamlit chrome out of the way; we render our own header/footer.
    Dashboard filters live in an in-page expander, so no sidebar toggle is needed. */
