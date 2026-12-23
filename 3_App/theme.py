@@ -128,9 +128,10 @@ header[data-testid="stHeader"] { display:none !important; }
   position:fixed; inset:0; z-index:9999; display:grid; place-items:center;
   background:rgba(246,247,249,.92); backdrop-filter:blur(8px);
   pointer-events:none;
-  animation:loader-intro-out .5s ease 1.5s forwards;
+  animation:loader-intro-out .45s ease 4.8s forwards;
 }
 .sandwich-loader {
+  --ldr-cycle:5s;
   width:100%; max-width:360px; margin:0.35rem auto 0.9rem;
   background:#fff; border:1px solid var(--line); border-radius:18px;
   padding:0.6rem 0.8rem 0.8rem; box-shadow:var(--shadow-sm);
@@ -151,20 +152,20 @@ header[data-testid="stHeader"] { display:none !important; }
   width:6px; height:6px; border-radius:50%; background:var(--accent);
   animation:loader-pulse 1.1s ease-in-out infinite;
 }
-/* 6.2s loop: side explode (0-44%) -> top burger fans to a row (44-100%). */
-.ldr-side { opacity:1; animation:ldr-side-vis 6.2s linear infinite; }
-.ldr-top { opacity:0; transform:translateY(9px); animation:ldr-top-vis 6.2s linear infinite; }
+/* 5s loop: side explode (0-44%) -> top burger fans to a row (44-100%). */
+.ldr-side { opacity:1; animation:ldr-side-vis var(--ldr-cycle,5s) linear infinite; }
+.ldr-top { opacity:0; transform:translateY(9px); animation:ldr-top-vis var(--ldr-cycle,5s) linear infinite; }
 .ldr-side-layer {
-  animation:ldr-side-layer 6.2s cubic-bezier(.4,0,.2,1) var(--ldr-delay,0s) infinite;
+  animation:ldr-side-layer var(--ldr-cycle,5s) cubic-bezier(.4,0,.2,1) var(--ldr-delay,0s) infinite;
 }
 .ldr-top-layer {
   transform-box:fill-box; transform-origin:center;
-  animation:ldr-top-fan 6.2s cubic-bezier(.4,0,.2,1) var(--ldr-delay,0s) infinite;
+  animation:ldr-top-fan var(--ldr-cycle,5s) cubic-bezier(.4,0,.2,1) var(--ldr-delay,0s) infinite;
 }
 .ldr-row-labels text {
   font-family:var(--body); font-size:10px; font-weight:700; letter-spacing:.04em;
   fill:#5A6270;
-  animation:ldr-label-vis 6.2s ease var(--ldr-delay,0s) infinite;
+  animation:ldr-label-vis var(--ldr-cycle,5s) ease var(--ldr-delay,0s) infinite;
 }
 @keyframes ldr-side-vis {
   0%,42% { opacity:1; }
@@ -204,7 +205,7 @@ header[data-testid="stHeader"] { display:none !important; }
   .ldr-top { opacity:0 !important; }
   .ldr-side { opacity:1 !important; }
   .ldr-side-layer { transform:translateY(0) !important; }
-  .loader-intro { animation:loader-intro-out .3s ease 1.2s forwards !important; }
+  .loader-intro { animation:loader-intro-out .3s ease 1.6s forwards !important; }
 }
 @media (max-width: 560px) {
   .sandwich-loader { max-width:100%; }
@@ -656,7 +657,7 @@ header[data-testid="stHeader"] { display:none !important; }
   [class*="st-key-expense_row_"] .stButton button { opacity:1; transform:none; }
 }
 
-/* ---------- Grouped expense summary (monthly accordions) ---------- */
+/* ---------- Grouped expense summary (month calendar) ---------- */
 .expense-summary {
   display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.55rem;
   margin:0.5rem 0 0.85rem;
@@ -677,22 +678,69 @@ header[data-testid="stHeader"] { display:none !important; }
   color:var(--muted); font-size:0.64rem; font-weight:700; letter-spacing:.065em;
   text-transform:uppercase; margin:0 0 0.4rem;
 }
-[class*="st-key-expense_month_"] [data-testid="stExpander"] {
-  border:1px solid var(--line) !important; border-radius:11px !important;
-  background:#fff !important; box-shadow:none !important; margin-bottom:0.4rem !important;
-  overflow:hidden;
+.st-key-expense_year_prev button, .st-key-expense_year_next button {
+  min-height:2rem !important; width:2rem !important; height:2rem !important; padding:0 !important;
+  border-radius:8px !important; border:1px solid var(--line) !important; background:#fff !important;
+  color:var(--muted) !important; box-shadow:none !important;
 }
-[class*="st-key-expense_month_"] [data-testid="stExpander"] summary {
-  padding:0.58rem 0.8rem !important;
+.st-key-expense_year_prev button:hover:not(:disabled),
+.st-key-expense_year_next button:hover:not(:disabled) {
+  border-color:var(--accent) !important; color:var(--accent) !important;
 }
-[class*="st-key-expense_month_"] [data-testid="stExpander"] summary p {
-  font-family:var(--body); font-weight:600 !important; font-size:0.83rem !important;
-  color:var(--ink) !important; margin:0; font-variant-numeric:tabular-nums;
+.st-key-expense_year_prev button:disabled, .st-key-expense_year_next button:disabled {
+  opacity:.35 !important;
 }
-[class*="st-key-expense_month_"] [data-testid="stExpander"] [data-testid="stExpanderDetails"] {
-  padding:0.1rem 0.8rem 0.55rem !important;
-  border-top:1px solid var(--line-soft);
+.expense-year-label {
+  font-family:var(--display); font-weight:700; font-size:1rem; color:var(--ink);
+  text-align:center; line-height:2rem; font-variant-numeric:tabular-nums;
 }
+.st-key-expense_calendar_grid [data-testid="stHorizontalBlock"] { gap:0.55rem; margin-bottom:0.55rem; }
+.st-key-expense_calendar_grid .stButton { margin:0; }
+[class*="st-key-expense_card_"] .stButton button {
+  width:100% !important; min-height:4.6rem; align-items:flex-start; justify-content:center;
+  text-align:left; padding:0.7rem 0.8rem !important; border-radius:12px !important;
+  border:1px solid var(--line) !important; background:#fff !important; color:var(--ink) !important;
+  box-shadow:var(--shadow-sm) !important; white-space:pre-line;
+  transition:border-color .15s ease, box-shadow .15s ease, background .15s ease, transform .15s ease;
+}
+[class*="st-key-expense_card_"] .stButton button p {
+  margin:0 !important; white-space:pre-line; text-align:left; line-height:1.45 !important;
+  font-size:0.8rem !important; font-weight:600 !important; color:var(--ink) !important;
+  font-variant-numeric:tabular-nums;
+}
+[class*="st-key-expense_card_"] .stButton button:hover {
+  border-color:var(--accent-border) !important; background:#FFFDF9 !important;
+  transform:translateY(-1px);
+}
+[class*="st-key-expense_card_"][class*="_on"] .stButton button,
+[class*="st-key-expense_card_"][class*="_on"] .stButton button:hover {
+  border-color:var(--accent) !important; background:var(--accent-light) !important;
+  box-shadow:0 0 0 1px rgba(232,117,0,.15) !important;
+}
+[class*="st-key-expense_card_"][class*="_empty"] .stButton button {
+  background:#FAFAFB !important;
+}
+[class*="st-key-expense_card_"][class*="_empty"] .stButton button p { color:var(--muted) !important; }
+[class*="st-key-expense_month_panel"] {
+  border:1px solid var(--accent-border); border-radius:13px; background:#fff;
+  padding:0.85rem 0.95rem 0.65rem; margin-top:0.75rem; box-shadow:var(--shadow-sm);
+}
+[class*="st-key-expense_undated_panel"] {
+  border:1px solid var(--line); border-radius:13px; background:#fff;
+  padding:0.85rem 0.95rem 0.65rem; margin-top:0.75rem; box-shadow:var(--shadow-sm);
+}
+.expense-month-panel-head {
+  display:flex; justify-content:space-between; align-items:baseline; gap:1rem;
+  padding:0 0.15rem 0.55rem; border-bottom:1px solid var(--line-soft); margin-bottom:0.4rem;
+}
+.expense-month-name {
+  font-family:var(--display); font-weight:700; font-size:0.98rem; color:var(--ink);
+}
+.expense-month-meta { color:var(--muted); font-size:0.76rem; margin-left:0.55rem; }
+.expense-month-panel-head b {
+  font-variant-numeric:tabular-nums; font-size:0.95rem; color:var(--ink);
+}
+.expense-empty-month { color:var(--muted); font-size:0.84rem; padding:0.35rem 0.15rem 0.45rem; }
 
 .st-key-dashboard .stTabs { margin-top:0.15rem; }
 .st-key-dashboard .stTabs [data-baseweb="tab-list"],
@@ -752,6 +800,7 @@ header[data-testid="stHeader"] { display:none !important; }
 @media (max-width: 560px) {
   .kpi-grid { grid-template-columns:1fr !important; }
   .expense-summary { grid-template-columns:1fr; }
+  [class*="st-key-expense_month_panel"], [class*="st-key-expense_undated_panel"] { padding:0.75rem 0.7rem 0.5rem; }
   .st-key-billing_toggle [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; }
   .st-key-billing_toggle [data-testid="stColumn"] {
     flex:1 1 0 !important; width:auto !important; min-width:0 !important;
@@ -784,6 +833,10 @@ header[data-testid="stHeader"] { display:none !important; }
   .st-key-export_bar [data-testid="stHorizontalBlock"] { flex-wrap:wrap !important; }
   .st-key-export_bar [data-testid="stColumn"] {
     flex:1 1 100% !important; width:100% !important; min-width:0 !important;
+  }
+  .st-key-expense_calendar_grid [data-testid="stHorizontalBlock"] { flex-wrap:wrap !important; }
+  .st-key-expense_calendar_grid [data-testid="stColumn"] {
+    flex:1 1 calc(50% - 0.35rem) !important; width:auto !important; min-width:0 !important;
   }
   .home-hero { padding-top:1.8rem; }
   .st-key-feature_band, .st-key-cta_band { padding:1.6rem 1.3rem !important; }

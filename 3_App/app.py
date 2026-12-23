@@ -24,7 +24,9 @@ for _folder in (SCRIPTS, APP_DIR):
             except OSError:
                 pass
 _source_sig = tuple(_source_sig)
-if getattr(sys, "_sandwich_source_sig", None) != _source_sig:
+# Never evict modules in-process while pytest is running: test modules import
+# the same pipeline modules directly and rely on those object identities.
+if "pytest" not in sys.modules and getattr(sys, "_sandwich_source_sig", None) != _source_sig:
     for _name, _mod in list(sys.modules.items()):
         _file = getattr(_mod, "__file__", None)
         if not _file or _name == "__main__":
@@ -71,6 +73,8 @@ ss.setdefault("uploaded_df", None)
 ss.setdefault("uploaded_ex", None)
 ss.setdefault("authed", False)
 ss.setdefault("expenses", [])
+ss.setdefault("expense_month_open", None)
+ss.setdefault("expense_calendar_year", None)
 ss.setdefault("accounts", {})
 ss.setdefault("user", None)
 ss.setdefault("plan", None)
@@ -1534,9 +1538,16 @@ def render_upload_flow():
                     "note": e_note.strip(),
                 })
                 sync_uploaded_expenses()
+                ss.expense_calendar_year = e_date.year
+                ss.expense_month_open = e_date.strftime("%Y-%m")
                 st.rerun()
 
         if ss.expenses:
+            MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+            MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
+                           "July", "August", "September", "October", "November", "December"]
+
             def _expense_ts(item):
                 raw_when = item.get("date")
                 try:
@@ -1553,75 +1564,197 @@ def render_upload_flow():
                     return 0.0
 
             total_expenses = sum(_expense_value(it) for it in ss.expenses)
-            month_groups = {}
+            expense_years = set()
+            covered_months = set()
+            for item in ss.expenses:
+                ts = _expense_ts(item)
+                if ts is not None:
+                    expense_years.add(ts.year)
+                    covered_months.add(ts.strftime("%Y-%m"))
+            sales_years = set()
+            if ss.uploaded_df is not None and "date" in ss.uploaded_df:
+                sales_dates = pd.to_datetime(ss.uploaded_df["date"], errors="coerce").dropna()
+                sales_years = {int(y) for y in sales_dates.dt.year.unique()}
+            years = sorted(expense_years | sales_years)
+            if not years:
+                years = [pd.Timestamp.today().year]
+            if ss.get("expense_calendar_year") not in years:
+                ss.expense_calendar_year = max(expense_years) if expense_years else years[0]
+            selected_year = int(ss.expense_calendar_year)
+
+            month_groups = {m: [] for m in range(1, 13)}
+            undated = []
             for idx, item in enumerate(ss.expenses):
                 ts = _expense_ts(item)
-                mk = ts.strftime("%Y-%m") if ts is not None else "undated"
-                month_groups.setdefault(mk, []).append((idx, item))
-            month_keys = sorted([k for k in month_groups if k != "undated"], reverse=True)
-            if "undated" in month_groups:
-                month_keys.append("undated")
+                if ts is None:
+                    undated.append((idx, item))
+                elif ts.year == selected_year:
+                    month_groups[ts.month].append((idx, item))
+
+            selected_month = ss.get("expense_month_open")
+            if selected_month:
+                try:
+                    sm_y, sm_m = (int(p) for p in str(selected_month).split("-"))
+                    if sm_y != selected_year or not (1 <= sm_m <= 12):
+                        selected_month = None
+                except (TypeError, ValueError):
+                    selected_month = None
+            ss.expense_month_open = selected_month
+
+            def render_expense_entries(entries, close_month_key=None):
+                head_cols = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
+                for hcol, (head, right) in zip(
+                    head_cols,
+                    [("Expense", False), ("Category", False), ("Date", False),
+                     ("Spread", False), ("Amount", True), ("", False)],
+                ):
+                    with hcol:
+                        head_cls = "expense-head expense-amount" if right else "expense-head"
+                        st.markdown(f'<div class="{head_cls}">{head}</div>', unsafe_allow_html=True)
+                for i, item in entries:
+                    with st.container(key=f"expense_row_{i}"):
+                        rc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
+                        with rc[0]:
+                            st.markdown(
+                                f'<div class="expense-cell">{html.escape(item.get("name", ""))}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[1]:
+                            st.markdown(
+                                f'<div class="expense-cell expense-cat">{html.escape(item.get("category", ""))}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[2]:
+                            when = item.get("date")
+                            when_text = when.strftime("%d %b %Y") if hasattr(when, "strftime") else "\u2014"
+                            st.markdown(f'<div class="expense-cell expense-cat">{when_text}</div>', unsafe_allow_html=True)
+                        with rc[3]:
+                            st.markdown(
+                                f'<div class="expense-cell expense-cat">{html.escape(item.get("spread", "day"))}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[4]:
+                            amount = item.get("amount")
+                            amount_text = (
+                                f"\u20a6{float(amount):,.0f}" if amount is not None and pd.notna(amount) else "\u2014"
+                            )
+                            st.markdown(
+                                f'<div class="expense-cell expense-amount">{amount_text}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        with rc[5]:
+                            if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
+                                removed = ss.expenses.pop(i)
+                                if removed.get("id") is not None:
+                                    store.delete_expense(int(removed["id"]))
+                                sync_uploaded_expenses()
+                                if close_month_key:
+                                    still_has = any(
+                                        (_expense_ts(x) is not None
+                                         and _expense_ts(x).strftime("%Y-%m") == close_month_key)
+                                        for x in ss.expenses
+                                    )
+                                    if not still_has:
+                                        ss.expense_month_open = None
+                                st.rerun()
+
             with st.container(key="expense_table"):
                 st.markdown(
                     '<div class="expense-summary">'
                     f'<div><span>Total expenses</span><b>\u20a6{total_expenses:,.0f}</b></div>'
                     f'<div><span>Entries</span><b>{len(ss.expenses):,}</b></div>'
-                    f'<div><span>Months covered</span><b>{len([k for k in month_keys if k != "undated"]):,}</b></div>'
+                    f'<div><span>Months covered</span><b>{len(covered_months):,}</b></div>'
                     '</div>'
-                    '<div class="expense-group-label">Expenses by month \u2014 expand a month to view or remove entries</div>',
+                    '<div class="expense-group-label">Expenses by month \u2014 pick a month to view or remove entries</div>',
                     unsafe_allow_html=True,
                 )
-                for mk in month_keys:
-                    entries = month_groups[mk]
+                yc = st.columns([0.55, 0.9, 0.55, 8.0], vertical_alignment="center", gap="small")
+                year_idx = years.index(selected_year)
+                with yc[0]:
+                    if st.button(
+                        "", icon=":material/chevron_left:", key="expense_year_prev",
+                        disabled=year_idx == 0, help="Previous year",
+                    ):
+                        ss.expense_calendar_year = years[year_idx - 1]
+                        ss.expense_month_open = None
+                        st.rerun()
+                with yc[1]:
+                    st.markdown(
+                        f'<div class="expense-year-label">{selected_year}</div>',
+                        unsafe_allow_html=True,
+                    )
+                with yc[2]:
+                    if st.button(
+                        "", icon=":material/chevron_right:", key="expense_year_next",
+                        disabled=year_idx == len(years) - 1, help="Next year",
+                    ):
+                        ss.expense_calendar_year = years[year_idx + 1]
+                        ss.expense_month_open = None
+                        st.rerun()
+
+                with st.container(key="expense_calendar_grid"):
+                    for start_month in (1, 5, 9):
+                        row_cols = st.columns(4, gap="small")
+                        for col, month_num in zip(row_cols, range(start_month, start_month + 4)):
+                            entries = month_groups[month_num]
+                            month_total = sum(_expense_value(it) for _, it in entries)
+                            mk = f"{selected_year}-{month_num:02d}"
+                            safe_mk = mk.replace("-", "_")
+                            active = selected_month == mk
+                            state = "on" if active else "off"
+                            emptiness = "has" if entries else "empty"
+                            if entries:
+                                entry_word = "entry" if len(entries) == 1 else "entries"
+                                label = (
+                                    f"{MONTH_SHORT[month_num - 1]}\n"
+                                    f"\u20a6{month_total:,.0f} \u00b7 {len(entries)} {entry_word}"
+                                )
+                            else:
+                                label = f"{MONTH_SHORT[month_num - 1]}\nNo entries"
+                            with col:
+                                with st.container(key=f"expense_card_{safe_mk}_{state}_{emptiness}"):
+                                    if st.button(
+                                        label, key=f"expense_month_btn_{safe_mk}",
+                                        width="stretch",
+                                    ):
+                                        ss.expense_month_open = None if active else mk
+                                        st.rerun()
+
+                if selected_month:
+                    sm_y, sm_m = (int(p) for p in selected_month.split("-"))
+                    entries = month_groups[sm_m]
                     month_total = sum(_expense_value(it) for _, it in entries)
-                    month_label = (pd.Timestamp(mk + "-01").strftime("%B %Y")
-                                   if mk != "undated" else "Undated")
-                    safe_key = mk.replace("-", "_")
-                    with st.container(key=f"expense_month_{safe_key}"):
-                        month_summary = (
-                            f"{month_label}  \u00b7  {len(entries)} "
-                            f"{'entry' if len(entries) == 1 else 'entries'}  \u00b7  "
-                            f"\u20a6{month_total:,.0f}"
+                    entry_word = "entry" if len(entries) == 1 else "entries"
+                    with st.container(key="expense_month_panel"):
+                        st.markdown(
+                            '<div class="expense-month-panel-head">'
+                            f'<div><span class="expense-month-name">{MONTH_NAMES[sm_m - 1]} {sm_y}</span>'
+                            f'<span class="expense-month-meta">{len(entries)} {entry_word}</span></div>'
+                            f'<b>\u20a6{month_total:,.0f}</b>'
+                            '</div>',
+                            unsafe_allow_html=True,
                         )
-                        with st.expander(month_summary):
-                            for i, item in entries:
-                                with st.container(key=f"expense_row_{i}"):
-                                    rc = st.columns([3.2, 1.5, 1.2, 1.0, 1.35, 0.55])
-                                    with rc[0]:
-                                        st.markdown(
-                                            f'<div class="expense-cell">{html.escape(item.get("name", ""))}</div>',
-                                            unsafe_allow_html=True,
-                                        )
-                                    with rc[1]:
-                                        st.markdown(
-                                            f'<div class="expense-cell expense-cat">{html.escape(item.get("category", ""))}</div>',
-                                            unsafe_allow_html=True,
-                                        )
-                                    with rc[2]:
-                                        when = item.get("date")
-                                        when_text = when.strftime("%d %b %Y") if hasattr(when, "strftime") else "\u2014"
-                                        st.markdown(f'<div class="expense-cell expense-cat">{when_text}</div>', unsafe_allow_html=True)
-                                    with rc[3]:
-                                        st.markdown(
-                                            f'<div class="expense-cell expense-cat">{html.escape(item.get("spread", "day"))}</div>',
-                                            unsafe_allow_html=True,
-                                        )
-                                    with rc[4]:
-                                        amount = item.get("amount")
-                                        amount_text = (
-                                            f"\u20a6{float(amount):,.0f}" if amount is not None and pd.notna(amount) else "\u2014"
-                                        )
-                                        st.markdown(
-                                            f'<div class="expense-cell expense-amount">{amount_text}</div>',
-                                            unsafe_allow_html=True,
-                                        )
-                                    with rc[5]:
-                                        if st.button("", icon=":material/delete:", key=f"expense_del_{i}", help="Remove expense"):
-                                            removed = ss.expenses.pop(i)
-                                            if removed.get("id") is not None:
-                                                store.delete_expense(int(removed["id"]))
-                                            sync_uploaded_expenses()
-                                            st.rerun()
+                        if entries:
+                            render_expense_entries(entries, close_month_key=selected_month)
+                        else:
+                            st.markdown(
+                                '<div class="expense-empty-month">No entries in this month.</div>',
+                                unsafe_allow_html=True,
+                            )
+
+                if undated:
+                    undated_total = sum(_expense_value(it) for _, it in undated)
+                    entry_word = "entry" if len(undated) == 1 else "entries"
+                    with st.container(key="expense_undated_panel"):
+                        st.markdown(
+                            '<div class="expense-month-panel-head">'
+                            f'<div><span class="expense-month-name">Undated</span>'
+                            f'<span class="expense-month-meta">{len(undated)} {entry_word}</span></div>'
+                            f'<b>\u20a6{undated_total:,.0f}</b>'
+                            '</div>',
+                            unsafe_allow_html=True,
+                        )
+                        render_expense_entries(undated)
             with st.expander("Edit expense ledger"):
                 ledger_rows = []
                 for item in ss.expenses:

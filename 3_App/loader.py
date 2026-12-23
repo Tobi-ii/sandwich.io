@@ -15,13 +15,17 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import html
+import time
 from typing import Iterator
 
 import streamlit as st
 
 # One loop of the animation, in seconds. The CSS below uses percentages of
 # this duration so the two views stay in step.
-LOOP_SECONDS = 6.2
+LOOP_SECONDS = 5.0
+
+# Keep fast inline operations from flashing the loader in and out unnoticed.
+MIN_VISIBLE_SECONDS = 0.8
 
 LOADER_SVG = """
 <svg viewBox="0 0 420 220" role="presentation" focusable="false" xmlns="http://www.w3.org/2000/svg">
@@ -143,7 +147,11 @@ def loading(label: str = "Loading…") -> Iterator[None]:
     """Show an inline loader while a blocking Streamlit operation runs."""
     slot = st.empty()
     slot.markdown(loader_html(label), unsafe_allow_html=True)
+    started = time.monotonic()
     try:
         yield
     finally:
+        remaining = MIN_VISIBLE_SECONDS - (time.monotonic() - started)
+        if remaining > 0:
+            time.sleep(remaining)
         slot.empty()
