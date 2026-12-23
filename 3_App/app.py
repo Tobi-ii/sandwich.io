@@ -4,7 +4,35 @@ import pandas as pd
 import streamlit as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "1_Scripts"))
+SCRIPTS = os.path.join(ROOT, "1_Scripts")
+APP_DIR = os.path.join(ROOT, "3_App")
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+# Streamlit Community Cloud can rerun app.py in the same Python process after
+# a git push, leaving modules imported by the previous deploy in sys.modules.
+# Drop the local modules (only when a source file changed) so new functions,
+# report fields and CSS are not masked by cached old modules.
+_source_sig = []
+for _folder in (SCRIPTS, APP_DIR):
+    for _name in sorted(os.listdir(_folder)):
+        if _name.endswith(".py"):
+            _p = os.path.join(_folder, _name)
+            try:
+                _stat = os.stat(_p)
+                _source_sig.append((_p, _stat.st_mtime_ns, _stat.st_size))
+            except OSError:
+                pass
+_source_sig = tuple(_source_sig)
+if getattr(sys, "_sandwich_source_sig", None) != _source_sig:
+    for _name, _mod in list(sys.modules.items()):
+        _file = getattr(_mod, "__file__", None)
+        if not _file or _name == "__main__":
+            continue
+        _path = os.path.abspath(_file)
+        if _path.startswith(SCRIPTS + os.sep) or _path.startswith(APP_DIR + os.sep):
+            del sys.modules[_name]
+    sys._sandwich_source_sig = _source_sig
 
 from ingest import validate_frame as _validate_frame, same_period
 from metrics import all_measures, revenue_by_month, cost_coverage_detail
