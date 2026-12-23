@@ -6,7 +6,7 @@ import streamlit as st
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "1_Scripts"))
 
-from ingest import validate as _validate, same_period
+from ingest import validate_frame as _validate_frame, same_period
 from metrics import all_measures, revenue_by_month, cost_coverage_detail
 from dashboard import (
     overview_data, sales_data, menu_data, customers_data,
@@ -23,6 +23,7 @@ from sqlite_store import SqliteStore
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
+from loader import loader_html, loading
 
 st.set_page_config(page_title="Sandwich", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
@@ -51,6 +52,16 @@ ss.setdefault("pending_signup", None)
 ss.setdefault("pending_plan", None)
 ss.setdefault("checkout", False)
 ss.setdefault("billing_period", "Monthly")
+ss.setdefault("intro_loader_seen", False)
+ss.setdefault("dashboard_loader", False)
+ss.setdefault("upload_analysis", None)
+
+if not ss.intro_loader_seen:
+    st.markdown(
+        loader_html("Setting the table…", variant="intro"),
+        unsafe_allow_html=True,
+    )
+    ss.intro_loader_seen = True
 
 SOURCE_SYSTEMS = {"QuickBooks POS": "quickbooks"}
 CATEGORIES = ["Salaries & Wages", "Rent & Property", "Utilities", "Fuel", "Miscellaneous"]
@@ -283,7 +294,21 @@ def _period_label(period):
     return f"{a.day} {a:%b %Y} to {b.day} {b:%b %Y}"
 
 
-def _accept_upload(raw, name, h, period=None):
+def _remember_analysis(h, report):
+    ss.upload_analysis = {"hash": h, "report": report}
+
+
+def _current_analysis():
+    cached = ss.get("upload_analysis")
+    if cached and cached.get("hash") == ss.get("fhash") and cached.get("report") is not None:
+        return cached["report"]
+    with loading("Reading your sales export..."):
+        report = analyse_bytes(ss.raw)
+    _remember_analysis(ss.get("fhash"), report)
+    return report
+
+
+def _accept_upload(raw, name, h, period=None, report=None):
     ss.raw, ss.name, ss.size, ss.fhash = raw, name, len(raw), h
     ss.upload_period = period
     ss.begun, ss.step = False, 0
@@ -292,6 +317,7 @@ def _accept_upload(raw, name, h, period=None):
     ss.expenses = []
     ss.pending_cost_save = None
     ss.reupload_open = False
+    ss.upload_analysis = {"hash": h, "report": report} if report is not None else None
     clear_filters()
 
 
@@ -300,16 +326,21 @@ def take(f, prompt_same_period=False):
     h = hashlib.md5(raw).hexdigest()
     if h == ss.fhash:
         return
-    report = analyse_bytes(raw)
+    with loading("Reading your sales export…"):
+        report = analyse_bytes(raw)
+    _remember_analysis(h, report)
     period = None
     if report.ok_to_continue and report.summary:
         period = (report.summary["first"], report.summary["last"])
     if prompt_same_period and ss.raw is not None and same_period(ss.upload_period, period):
-        ss.pending_upload = {"raw": raw, "name": f.name, "size": len(raw), "hash": h, "period": period}
+        ss.pending_upload = {
+            "raw": raw, "name": f.name, "size": len(raw), "hash": h,
+            "period": period, "report": report,
+        }
         ss.reupload_open = False
         st.rerun()
         return
-    _accept_upload(raw, f.name, h, period)
+    _accept_upload(raw, f.name, h, period, report=report)
     st.rerun()
 
 
@@ -318,100 +349,11 @@ def take(f, prompt_same_period=False):
 def render_home():
     st.markdown(
         """
-        <div class="hero-stage">
-          <div class="hero-bg" aria-hidden="true">
-            <svg viewBox="0 0 1120 430" role="presentation" focusable="false" xmlns="http://www.w3.org/2000/svg">
-              <g class="sandwich-layer hero-layer-topbun" style="--stack:148px;--delay:.04s">
-                <g class="sandwich-float" style="--drift:-4px;--float-delay:0s">
-                  <path d="M406 132 C406 82 462 54 560 54 C658 54 714 82 714 132 C714 139 709 143 701 143 L419 143 C411 143 406 139 406 132 Z" fill="#E9B26B" stroke="#C98A45" stroke-width="2"/>
-                  <path d="M414 128 C448 116 500 112 560 112 C620 112 672 116 706 128" fill="none" stroke="#C98A45" stroke-width="1.4" opacity=".55"/>
-                  <ellipse cx="470" cy="112" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(-20 470 112)"/>
-                  <ellipse cx="512" cy="88" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(-12 512 88)"/>
-                  <ellipse cx="560" cy="78" rx="7" ry="2.6" fill="#FFF3D6"/>
-                  <ellipse cx="608" cy="88" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(12 608 88)"/>
-                  <ellipse cx="650" cy="112" rx="7" ry="2.6" fill="#FFF3D6" transform="rotate(20 650 112)"/>
-                  <ellipse cx="536" cy="106" rx="6" ry="2.3" fill="#FFF3D6" transform="rotate(-6 536 106)"/>
-                  <ellipse cx="590" cy="104" rx="6" ry="2.3" fill="#FFF3D6" transform="rotate(7 590 104)"/>
-                </g>
-              </g>
-              <g class="sandwich-layer hero-layer-lettuce" style="--stack:110px;--delay:.1s">
-                <g class="sandwich-float" style="--drift:3px;--float-delay:.3s">
-                  <path d="M396 186 C410 168 430 168 446 182 C462 170 482 170 498 184 C514 170 534 170 550 184 C566 170 586 170 602 184 C618 170 638 170 654 184 C670 170 690 170 706 184 C714 176 720 180 724 186 L718 204 C704 214 688 212 676 202 C662 214 642 214 628 202 C614 214 594 214 580 202 C566 214 546 214 532 202 C518 214 498 214 484 202 C470 214 450 214 436 202 C424 212 408 212 400 202 Z" fill="#8FBF7F" stroke="#6A9C5C" stroke-width="2"/>
-                  <path d="M436 188 C452 196 468 196 484 188 M516 190 C532 198 548 198 564 190 M596 190 C612 198 628 198 644 190" fill="none" stroke="#6A9C5C" stroke-width="1.4" opacity=".55"/>
-                </g>
-              </g>
-              <g class="sandwich-layer hero-layer-tomato" style="--stack:78px;--delay:.16s">
-                <g class="sandwich-float" style="--drift:-3px;--float-delay:.6s">
-                  <rect x="422" y="216" width="276" height="32" rx="16" fill="#E27D60" stroke="#C45F46" stroke-width="2"/>
-                  <rect x="434" y="223" width="252" height="18" rx="9" fill="#EE9A80" opacity=".65"/>
-                  <ellipse cx="470" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
-                  <ellipse cx="520" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
-                  <ellipse cx="570" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
-                  <ellipse cx="620" cy="232" rx="7" ry="3.4" fill="#F8D3A6"/>
-                  <ellipse cx="662" cy="232" rx="6" ry="3" fill="#F8D3A6"/>
-                </g>
-              </g>
-              <g class="sandwich-layer hero-layer-cheese" style="--stack:50px;--delay:.22s">
-                <g class="sandwich-float" style="--drift:3px;--float-delay:.9s">
-                  <path d="M408 262 Q408 258 412 258 L708 258 Q712 258 712 262 L712 280 L688 280 C684 296 670 300 666 288 C664 280 658 280 652 280 L588 280 C584 300 566 305 562 288 C560 280 554 280 548 280 L486 280 C482 298 466 302 462 288 C460 280 454 280 448 280 L408 280 Z" fill="#F2C14E" stroke="#D3A12F" stroke-width="2"/>
-                  <circle cx="510" cy="268" r="4.2" fill="#E3AE35"/>
-                  <circle cx="616" cy="268" r="5" fill="#E3AE35"/>
-                  <circle cx="668" cy="270" r="2.8" fill="#E3AE35"/>
-                </g>
-              </g>
-              <g class="sandwich-layer hero-layer-patty" style="--stack:20px;--delay:.28s">
-                <g class="sandwich-float" style="--drift:-3px;--float-delay:1.2s">
-                  <rect x="418" y="310" width="284" height="34" rx="17" fill="#8D6040" stroke="#6F472B" stroke-width="2"/>
-                  <path d="M446 320 H674 M446 328 H674 M446 336 H674" stroke="#6F472B" stroke-width="3" stroke-linecap="round" stroke-dasharray="22 16" opacity=".5"/>
-                  <circle cx="452" cy="314" r="1.6" fill="#B98862"/>
-                  <circle cx="520" cy="312" r="1.4" fill="#B98862"/>
-                  <circle cx="640" cy="313" r="1.6" fill="#B98862"/>
-                </g>
-              </g>
-              <g class="sandwich-layer hero-layer-bottombun" style="--stack:0px;--delay:.34s">
-                <g class="sandwich-float" style="--drift:2px;--float-delay:1.5s">
-                  <path d="M414 364 L706 364 L706 386 C706 398 697 406 685 408 L435 408 C423 406 414 398 414 386 Z" fill="#E5A85E" stroke="#C48643" stroke-width="2"/>
-                  <path d="M426 376 H694" stroke="#C48643" stroke-width="1.4" opacity=".5"/>
-                </g>
-              </g>
-              <g class="hero-label hero-label-left" style="--label-delay:.82s;--label-from:8px">
-                <line x1="162" y1="98" x2="394" y2="98"/>
-                <circle cx="404" cy="98" r="3.2"/>
-                <text x="148" y="102" text-anchor="end">TOP BUN</text>
-              </g>
-              <g class="hero-label hero-label-right" style="--label-delay:.9s;--label-from:-8px">
-                <line x1="716" y1="186" x2="956" y2="186"/>
-                <circle cx="716" cy="186" r="3.2"/>
-                <text x="970" y="190" text-anchor="start">LETTUCE</text>
-              </g>
-              <g class="hero-label hero-label-left" style="--label-delay:.98s;--label-from:8px">
-                <line x1="162" y1="232" x2="404" y2="232"/>
-                <circle cx="404" cy="232" r="3.2"/>
-                <text x="148" y="236" text-anchor="end">TOMATO</text>
-              </g>
-              <g class="hero-label hero-label-right" style="--label-delay:1.06s;--label-from:-8px">
-                <line x1="716" y1="278" x2="956" y2="278"/>
-                <circle cx="716" cy="278" r="3.2"/>
-                <text x="970" y="282" text-anchor="start">CHEESE</text>
-              </g>
-              <g class="hero-label hero-label-left" style="--label-delay:1.14s;--label-from:8px">
-                <line x1="162" y1="327" x2="398" y2="327"/>
-                <circle cx="404" cy="327" r="3.2"/>
-                <text x="148" y="331" text-anchor="end">PATTY</text>
-              </g>
-              <g class="hero-label hero-label-right" style="--label-delay:1.22s;--label-from:-8px">
-                <line x1="716" y1="384" x2="956" y2="384"/>
-                <circle cx="716" cy="384" r="3.2"/>
-                <text x="970" y="388" text-anchor="start">BOTTOM BUN</text>
-              </g>
-            </svg>
-          </div>
-          <div class="home-hero">
-            <div class="hero-pill"><span class="dot"></span>Business Intelligence, Unpacked</div>
-            <h1 class="hero-title">See what's actually <span class="accent">inside</span> your numbers.</h1>
-            <p class="hero-sub">Upload your restaurant POS sales, add unit costs, and see exactly where
-            revenue, margin, and operating cost are hiding. Six clear dashboards, built for independent kitchens.</p>
-          </div>
+        <div class="home-hero">
+          <div class="hero-pill"><span class="dot"></span>Business Intelligence, Unpacked</div>
+          <h1 class="hero-title">See what's actually <span class="accent">inside</span> your numbers.</h1>
+          <p class="hero-sub">Upload your restaurant POS sales, add unit costs, and see exactly where
+          revenue, margin, and operating cost are hiding. Six clear dashboards, built for independent kitchens.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1168,7 +1110,7 @@ def render_upload_flow():
                     "name": ss.name, "hash": ss.fhash, "period": ss.upload_period,
                     "raw": ss.raw, "superseded_by": p["hash"],
                 })
-                _accept_upload(p["raw"], p["name"], p["hash"], p["period"])
+                _accept_upload(p["raw"], p["name"], p["hash"], p["period"], report=p.get("report"))
                 ss.pending_upload = None
                 st.rerun()
         with pc2:
@@ -1186,41 +1128,38 @@ def render_upload_flow():
         st.markdown('<p class="foot">The checks only flag things for review. Nothing in your file is changed or removed.</p>', unsafe_allow_html=True)
         return
 
-    report = analyse_bytes(ss.raw)
+    report = _current_analysis()
     if ss.uploaded_df is None and report.ok_to_continue:
-        tmp = os.path.join(ROOT, "2_Data", "_upload.csv")
-        os.makedirs(os.path.dirname(tmp), exist_ok=True)
-        with open(tmp, "wb") as fh:
-            fh.write(ss.raw)
-        res = _validate(tmp)
-        if not res.ok:
-            add_blocking_checks(report, res.blocking)
-        else:
-            store = get_store()
-            cost_map = store.get_cost_map()
-            df_with_costs = costs_lib.apply_cost_map(res.df, cost_map)
-            book = costs_lib.build_cost_book(df_with_costs)
-            store.ensure_menu_items(book)
-            ex_store = store.list_expenses()
-            if ex_store.empty:
-                fixture_ex = pd.read_excel(
-                    os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"),
-                    sheet_name="Expenses",
-                )
-                store.seed_expenses(fixture_ex)
+        with loading("Checking your sales rows..."):
+            res = _validate_frame(report.canonical) if report.canonical is not None else _validate_frame(None)
+            if not res.ok:
+                add_blocking_checks(report, res.blocking)
+            else:
+                store = get_store()
+                cost_map = store.get_cost_map()
+                df_with_costs = costs_lib.apply_cost_map(res.df, cost_map)
+                book = costs_lib.build_cost_book(df_with_costs)
+                store.ensure_menu_items(book)
                 ex_store = store.list_expenses()
-            ss.uploaded_df = df_with_costs
-            ss.uploaded_ex = ex_store
-            ss.expenses = _expense_records(ex_store)
-            if report.summary:
-                store.record_upload(
-                    ss.name or "upload.csv",
-                    ss.fhash or "",
-                    report.summary.get("first"),
-                    report.summary.get("last"),
-                )
-            if not ss.begun and ss.get("step", 0) < 1:
-                ss.step = 1
+                if ex_store.empty:
+                    fixture_ex = pd.read_excel(
+                        os.path.join(ROOT, "0_Inputs", "Fraiche_Cost_Tracker_2024.xlsx"),
+                        sheet_name="Expenses",
+                    )
+                    store.seed_expenses(fixture_ex)
+                    ex_store = store.list_expenses()
+                ss.uploaded_df = df_with_costs
+                ss.uploaded_ex = ex_store
+                ss.expenses = _expense_records(ex_store)
+                if report.summary:
+                    store.record_upload(
+                        ss.name or "upload.csv",
+                        ss.fhash or "",
+                        report.summary.get("first"),
+                        report.summary.get("last"),
+                    )
+                if not ss.begun and ss.get("step", 0) < 1:
+                    ss.step = 1
     step = ss.get("step", 1)
     st.markdown(steps_html(step), unsafe_allow_html=True)
 
@@ -1238,7 +1177,7 @@ def render_upload_flow():
         if s:
             def period(a, b):
                 if a.year == b.year:
-                    return f"{a.day} {a:%b} to {b.day} {a:%b %Y}"
+                    return f"{a.day} {a:%b} to {b.day} {b:%b %Y}"
                 return f"{a.day} {a:%b %Y} to {b.day} {b:%b %Y}"
             money = lambda x: f"\u20a6{x:,.0f}"
             note = ("Revenue before discounts. Quantity \u00d7 price equals the line total on all {:,} lines.".format(s["lines"])
@@ -1350,9 +1289,10 @@ def render_upload_flow():
             if not updates and not notes:
                 st.info("No cost changes to save.")
                 return
-            result = costs_lib.save_cost_updates(
-                store, book, updates, notes=notes, source=source
-            )
+            with loading("Saving costs…"):
+                result = costs_lib.save_cost_updates(
+                    store, book, updates, notes=notes, source=source
+                )
             if result["requires_confirmation"]:
                 ss.pending_cost_save = {
                     "updates": updates,
@@ -1457,11 +1397,12 @@ def render_upload_flow():
             wc1, wc2 = st.columns([1.0, 1.6])
             with wc1:
                 if st.button("Save anyway", type="primary", key="cost_confirm_negative"):
-                    costs_lib.save_cost_updates(
-                        store, book, pending["updates"],
-                        notes=pending.get("notes"), source=pending["source"],
-                        confirm_negative=True,
-                    )
+                    with loading("Saving costs…"):
+                        costs_lib.save_cost_updates(
+                            store, book, pending["updates"],
+                            notes=pending.get("notes"), source=pending["source"],
+                            confirm_negative=True,
+                        )
                     apply_cost_updates(pending["updates"])
                     ss.pending_cost_save = None
                     st.rerun()
@@ -1728,6 +1669,7 @@ def render_upload_flow():
         if st.button("Continue to dashboard", type="primary"):
             ss.step = 3
             ss.begun = True
+            ss.dashboard_loader = True
             st.rerun()
 
 
@@ -1785,11 +1727,17 @@ def render_workspace():
                 ss.uploaded_ex = None
                 ss.expenses = []
                 ss.pending_cost_save = None
+                ss.upload_analysis = None
                 clear_filters()
                 st.rerun()
     if ss.uploaded_df is None:
         df_demo, ex_demo = demo_dataset()
         render_dashboard(df_demo, ex_demo, demo=True)
+        return
+    if ss.get("dashboard_loader"):
+        ss.dashboard_loader = False
+        with loading("Building your dashboard…"):
+            render_dashboard(ss.uploaded_df, ss.uploaded_ex, demo=False)
         return
     render_dashboard(ss.uploaded_df, ss.uploaded_ex, demo=False)
 

@@ -16,6 +16,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from raw_export import RawConversion, parse_raw_export
+from schema import SALES_COLUMNS
+
 REQUIRED = ["date", "receipt_key", "item_name", "qty", "unit_price", "line_total"]
 DUP_KEY = ["receipt_key", "item_no", "item_name", "qty", "unit_price", "line_total"]
 SEVERITY = {"fix": 0, "review": 1, "note": 2, "pass": 3}
@@ -35,6 +38,9 @@ class Report:
     ok_to_continue: bool
     checks: list[Check]
     summary: dict | None
+    canonical: pd.DataFrame | None = None
+    source: str = "flat"
+    conversion: dict | None = None
 
 
 def read_csv(raw: bytes) -> pd.DataFrame:
@@ -47,6 +53,65 @@ def read_csv(raw: bytes) -> pd.DataFrame:
     return df
 
 
+def _raw_summary_text(conv: RawConversion) -> str:
+    s = conv.stats
+    bits = [
+        f"Read {s['file_rows']:,} CSV rows.",
+        f"Converted {s['item_rows']:,} sales lines from {s['receipts_with_items']:,} receipts.",
+        f"Skipped {_n(s['rows_before_header'], 'title/header row', 'title/header rows')}, "
+        f"{_n(s['blank_rows'], 'blank row', 'blank rows')} and "
+        f"{_n(s['footer_rows'], 'report-total row', 'report-total rows')} (not sales lines).",
+    ]
+    if s.get("empty_receipt_rows"):
+        bits.append(
+            f"{_n(s['empty_receipt_rows'], 'receipt row had', 'receipt rows had')} no item lines "
+            "(zero-value receipt) and was not counted."
+        )
+    if s["footer_total_matches"] is False or s["footer_qty_matches"] is False:
+        bits.append("The report's own total row does not match the sum of its item lines.")
+    if conv.receipt_mismatches is not None and len(conv.receipt_mismatches):
+        bits.append(f"{_n(len(conv.receipt_mismatches), 'receipt needs', 'receipts need')} a look — see Receipt totals below.")
+    bits.append("Categories, dishes and dayparts were derived from the item names and times.")
+    return " ".join(bits)
+
+
+def _analyse_raw(conv: RawConversion) -> Report:
+    if conv.df.empty:
+        checks = [Check("fix", "Raw POS export",
+                        _raw_summary_text(conv) + " No item lines could be read, so this may be a summary report "
+                        "rather than a Sales Detail export.")]
+        if conv.unparsed is not None and len(conv.unparsed):
+            checks.append(Check("fix", "Unparsed rows",
+                                f"{_n(len(conv.unparsed), 'row', 'rows')} could not be read.",
+                                conv.unparsed, "rows that could not be read"))
+        return Report(False, _sorted(checks), None, canonical=None, source="raw", conversion=conv.stats)
+
+    report = analyse(conv.df)
+    checks = list(report.checks)
+    checks.append(Check("note", "Raw POS export", _raw_summary_text(conv)))
+
+    if conv.receipt_mismatches is not None and len(conv.receipt_mismatches):
+        n_bad = len(conv.receipt_mismatches)
+        checks.append(Check("review", "Receipt totals",
+                            f"On {_n(n_bad, 'receipt', 'receipts')}, the item lines differ from the printed receipt "
+                            "total by more than 1%. Revenue still uses the item line totals; check the receipts.",
+                            conv.receipt_mismatches,
+                            "receipts where item lines do not match the receipt total"))
+    elif not conv.df.empty:
+        checks.append(Check("pass", "Receipt totals",
+                            "Every receipt's item lines add up to its printed receipt total."))
+
+    if conv.unparsed is not None and len(conv.unparsed):
+        checks.append(Check("fix", "Unparsed rows",
+                            f"{_n(len(conv.unparsed), 'row', 'rows')} in the raw export could not be read as a "
+                            "receipt or item line. Nothing from those rows was included; fix the export and re-upload.",
+                            conv.unparsed, "rows that could not be read"))
+
+    checks = _sorted(checks)
+    ok = all(c.status != "fix" for c in checks)
+    return Report(ok, checks, report.summary, canonical=conv.df, source="raw", conversion=conv.stats)
+
+
 def analyse_bytes(raw: bytes) -> Report:
     """Read and check an upload. Never raises: an unreadable file becomes a 'fix' check."""
     if not raw.strip():
@@ -54,11 +119,14 @@ def analyse_bytes(raw: bytes) -> Report:
                                     "This file is empty. Export the sales report again with the sales lines included.")],
                       None)
     try:
-        raw.decode("utf-8-sig")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return Report(False, [Check("fix", "Encoding",
                                     "This file is not UTF-8. Re-export it as UTF-8 (with or without BOM); "
                                     "Latin-1 is not accepted.")], None)
+    raw_conv = parse_raw_export(text)
+    if raw_conv is not None:
+        return _analyse_raw(raw_conv)
     try:
         df = read_csv(raw)
     except Exception:  # empty file, binary file, broken quoting, bad encoding
@@ -111,10 +179,17 @@ def analyse(df: pd.DataFrame) -> Report:
                             "These columns are missing: " + ", ".join(missing) + ". Re-export the file with them included."))
         return Report(False, checks, None)
     checks.append(Check("pass", "Required columns", "Every column the analysis needs is present."))
+    # Keep the parsed frame for the validation step. It may still be missing
+    # optional canonical columns, which validate_frame reports as V1.
+    canonical = df.copy()
 
     # ---- numbers
     for c in ("qty", "unit_price", "line_total"):
-        df[c + "_n"] = pd.to_numeric(df[c].str.replace(",", "", regex=False), errors="coerce")
+        values = df[c]
+        if pd.api.types.is_numeric_dtype(values):
+            df[c + "_n"] = pd.to_numeric(values, errors="coerce")
+        else:
+            df[c + "_n"] = pd.to_numeric(values.astype(str).str.replace(",", "", regex=False), errors="coerce")
     bad_num = df[["qty_n", "unit_price_n", "line_total_n"]].isna().any(axis=1)
     if bad_num.any():
         checks.append(Check("fix", "Quantities and prices",
@@ -217,4 +292,4 @@ def analyse(df: pd.DataFrame) -> Report:
         "totals_match": not bool(diff.any()),
     }
     checks = _sorted(checks)
-    return Report(all(c.status != "fix" for c in checks), checks, summary)
+    return Report(all(c.status != "fix" for c in checks), checks, summary, canonical=canonical, source="flat")

@@ -1,6 +1,6 @@
 # M1 — Ingestion, validation and upload UI
 
-All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline.
+All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline. Raw QuickBooks POS Sales Detail acceptance was added and re-verified on 2026-12-23.
 
 ## Test command
 
@@ -8,7 +8,7 @@ All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline.
 python -m pytest -q
 ```
 
-Result: **19 passed** (6 existing gate/demo tests + 13 M1 tests in `1_Scripts\tests\test_m1_ingest.py`).
+Result: **74 passed** (includes the M1 tests in `1_Scripts\tests\test_m1_ingest.py` and the raw-export tests in `1_Scripts\tests\test_raw_export.py`).
 
 ## KPI results
 
@@ -55,9 +55,21 @@ AppTest UI smoke (8 separate upload-screen renders): all 8 blocked with "before 
 3. Clicked **Replace with the new file**.
 4. Session state confirmed: active file `v2.csv`, pending prompt cleared, `upload_history[0] = {name: "v1.csv", superseded_by: <v2 hash>}`.
 
+## Raw QuickBooks Sales Detail acceptance (2026-12-23)
+
+A raw POS "Sales Detail" CSV is now accepted directly and converted to the 16-column schema before validation:
+
+- Synthetic fixture `1_Scripts\tests\fixtures\raw_pos_export.csv`: 5 item lines from 3 receipts tests conversion, canonical columns, category/dish/size derivation, dayparts, receipt reconciliation, and unreadable-row blocking.
+- Real 2024 raw Sales Detail parity: 42,498 CSV rows → **33,222** item lines from **9,267** receipts, revenue **₦99,142,030**, 2024-01-04 to 2024-12-23, 353 trading days. Matches `golden_2024.json`.
+- Exclusions are counted and explained on screen: 6 preamble/header rows, 1 blank row, 1 report-total row and 1 zero-value receipt row (not a sale line). The report-total discrepancy (₦1,850) and 1 receipt (2/27/2024 #1379) are surfaced as review checks; revenue still uses only `SUM(line_total)`.
+- `python -m pytest -q` → **74 passed** on 2026-12-23.
+- Local browser upload (raw 2024 export, 2.7 MB): review screen shows revenue ₦99,142,030, 9,267 receipts, 33,222 sales lines, 353 of 355 days; Continue → costs → dashboard loads without exceptions.
+
 ## Changes made for M1
 
-- `1_Scripts\ingest.py` — UTF-8/BOM encoding detection, actionable Latin-1 message, `same_period()` helper, explicit date parsing format.
-- `1_Scripts\upload_checks.py` — encoding pre-check with UTF-8 guidance, empty-file message, `add_blocking_checks()` to surface ingest rules in the upload UI.
-- `3_App\app.py` — merge ingest blocking rules into upload checks; same-period re-upload prompt with Replace / Keep; superseded history retained in session; "Upload a different file" control.
-- `1_Scripts\tests\test_m1_ingest.py` — M1 test suite.
+- `1_Scripts\raw_export.py` — detect raw QuickBooks Sales Detail layout, convert receipt/item rows to the canonical 16 columns, count skipped/unreadable rows, reconcile receipt totals.
+- `1_Scripts\item_rules.py` — category, dish and size-code rules ported from the reference material so the pipeline has no runtime dependency on `0_Inputs`.
+- `1_Scripts\ingest.py` — UTF-8/BOM encoding detection, actionable Latin-1 message, `same_period()` helper, explicit date parsing format; accepts raw exports and validates already-parsed frames without a temp file.
+- `1_Scripts\upload_checks.py` — encoding pre-check with UTF-8 guidance, empty-file message, `add_blocking_checks()` to surface ingest rules in the upload UI; raw-export summary and receipt reconciliation checks.
+- `3_App\app.py` — merge ingest blocking rules into upload checks; same-period re-upload prompt with Replace / Keep; superseded history retained in session; "Upload a different file" control; cache upload analysis per file hash; reusable sandwich loader around blocking operations.
+- `1_Scripts\tests\test_m1_ingest.py`, `1_Scripts\tests\test_raw_export.py` — M1 and raw-export test suites.

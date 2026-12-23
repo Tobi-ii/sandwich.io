@@ -102,7 +102,7 @@ Sandwich's defensible differences:
 
 | Area | Included |
 |---|---|
-| Ingestion | CSV upload in the 16-column Sandwich schema; validation; summary; explicit row-level rejects |
+| Ingestion | CSV upload: raw QuickBooks POS Sales Detail exports or the tidy 16-column Sandwich schema; conversion; validation; summary; explicit row-level rejects |
 | Cost book | Per-`item_name` unit cost entry, sorted by revenue, searchable, persistent |
 | Expenses | Dated expense entry with `spread` in day / month / quarter / year; allocation preview |
 | Dashboard | Six tabs: Overview, Sales, Menu & Dishes, Trading Hours, Payments, Profit & P&L |
@@ -119,7 +119,7 @@ Sandwich's defensible differences:
 - React / Next.js frontend
 - Multi-tenant accounts, real authentication, billing (the Phase 0 site shell is demo-only)
 - Direct QuickBooks/POS API integration
-- Raw QuickBooks export parsing (the guide + 16-column schema bridge this)
+- Other POS export formats beyond raw QuickBooks POS Sales Detail and the tidy 16-column schema
 - AI chat or AI-generated commentary
 - Mobile layouts (desktop-first at 1280 px and above)
 - Email scheduling, alerts, benchmarking against other restaurants
@@ -167,7 +167,8 @@ Multi-restaurant tenancy, subscriptions, additional POS adapters, automated refr
 ### FR-1 Ingestion
 
 - Accept `.csv` (UTF-8, comma-separated) up to 50 MB.
-- Require exactly the 16 columns in §11.1. Extra columns are ignored with a warning; missing columns are a hard error naming each one.
+- Accept a raw QuickBooks POS **Sales Detail** export directly: detect its title rows, receipt lines, item lines and report-total row, then convert to the canonical 16-column schema. Count every preamble, blank and total row; unreadable rows block the upload with their line numbers.
+- Require exactly the 16 columns in §11.1 after conversion. Extra columns are ignored with a warning; missing columns are a hard error naming each one.
 - Parse `date` as a date; `time` as text; numeric fields as numbers.
 - Reject the file if any row has an unparseable date or non-numeric `qty`, `unit_price`, or `line_total`.
 - Never silently drop rows. If rows are excluded (for example zero-quantity lines), report the count and the reason.
@@ -179,7 +180,7 @@ Run and display these checks before enabling the dashboard:
 
 | # | Check | Severity |
 |---|---|---|
-| V1 | All 16 columns present | Blocking |
+| V1 | All 16 columns present (after raw conversion, if any) | Blocking |
 | V2 | Dates parse; range is plausible (not in the future, not before 2000) | Blocking |
 | V3 | `line_total` numeric and non-negative except explicit refunds | Blocking |
 | V4 | `qty` numeric and non-zero | Blocking |
@@ -642,6 +643,8 @@ Sandwich\
 ├── 0_Inputs\            reference data and frozen source artifacts
 ├── 1_Scripts\           pipeline, metrics, allocation, validation
 │   ├── schema.py        column contract and dtypes
+│   ├── raw_export.py    QuickBooks Sales Detail flattener
+│   ├── item_rules.py    category, dish and size rules for raw items
 │   ├── ingest.py        read, validate, derive
 │   ├── metrics.py       39 measures as pure functions
 │   ├── expenses.py      allocation algorithm
@@ -661,6 +664,7 @@ Sandwich\
 ```
 CSV upload
   → ingest.read (encoding, delimiter)
+  → raw_export.parse (QuickBooks Sales Detail → 16-column rows, if raw)
   → ingest.validate (V1–V12)
   → ingest.derive (month, weekday, hour_time)
   → costs.attach (unit_cost lookup, coverage flag)

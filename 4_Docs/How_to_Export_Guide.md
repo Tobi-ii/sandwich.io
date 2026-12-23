@@ -21,6 +21,8 @@ That is what makes questions like these answerable:
 
 A summary report that only gives totals per item cannot answer the first three, because it loses the receipt and the time. **Export the detail, not the summary.**
 
+You can upload the QuickBooks **Sales Detail** CSV exactly as the POS exports it. Sandwich recognises the report title rows and the receipt/item layout, converts it to its tidy line-by-line format, and shows what it read and skipped before you continue.
+
 ---
 
 ## 2. Before you start
@@ -45,7 +47,7 @@ Menu names vary by version. Look for the closest match.
 6. Run the report.
 7. Check the preview: each item on a receipt should appear as its own line, with a date and a time.
 8. Choose **Export** or **Print → Export to Excel**.
-9. Save as **CSV (Comma delimited)** if offered. If only Excel is offered, save `.xlsx`; Sandwich accepts both.
+9. Save as **CSV (Comma delimited)**. If the report only opens in Excel, use **File → Save As** and choose **CSV (Comma delimited)**. Keep the report layout as exported; do not delete its title rows.
 10. Name the file with the period, for example `SalesDetail_2024.csv`.
 
 ### If your QuickBooks is Online
@@ -87,11 +89,11 @@ Open the CSV in Excel. Confirm:
 | Receipt column | The same receipt number repeats for items on one bill |
 | Item column | The item name, not only a code |
 | Quantity | A number, usually 1 or more |
-| Amount | The line amount, in naira, without "NGN" or commas inside the number |
-| No total rows | No "Grand Total" row at the bottom |
-| No blank rows | Delete trailing blank rows |
+| Amount | The line amount, in naira (commas such as `"7,500.00"` are fine) |
+| Receipt layout | A receipt row followed by its item rows (the standard Sales Detail layout) |
+| Report footer | A final report-total row is recognised and skipped; it is not counted as a sale |
 
-If the file has a title row above the headers ("Sales Detail Report", a date, a page number), delete those rows so the first row is the column headers.
+For a raw QuickBooks Sales Detail export, leave the title rows ("Sales Detail", the date and time, blank rows) and the report-total row in place. Sandwich detects them, shows how many rows it skipped, and never counts the total row as revenue. If you are uploading a tidy file from another POS, the first row should be the column headers described in §9.
 
 ---
 
@@ -99,8 +101,8 @@ If the file has a title row above the headers ("Sales Detail Report", a date, a 
 
 1. Open Sandwich.
 2. Choose **Upload sales file**.
-3. Select the CSV or Excel file.
-4. Wait for the validation summary. It shows rows read, date range, receipts, revenue, and any warnings.
+3. Select the CSV file.
+4. Wait for the validation summary. It shows rows read, date range, receipts, revenue, and any warnings. A raw Sales Detail file also shows a **Raw POS export** note with the receipt/item counts and skipped title, blank and total rows.
 5. Read the warnings. If a warning says rows were excluded, check the file before continuing.
 6. Confirm.
 
@@ -112,12 +114,13 @@ Nothing is calculated until you confirm. If the summary looks wrong, cancel and 
 
 | Check | If it fails |
 |---|---|
-| The 16 required columns exist | It names the missing columns; the file is not loaded |
+| Raw POS export (Sales Detail) | It counts every preamble, blank, total and unreadable row; unreadable rows stop the upload |
+| The 16 required columns exist (tidy file) | It names the missing columns; the file is not loaded |
 | Dates parse | It names the rows with bad dates |
 | Quantities and amounts are numbers | It names the rows with text in numeric columns |
 | Receipt keys are present | It offers to build them as `date\|receipt` |
 | Duplicate rows | It reports the count; you decide whether to keep |
-| Receipt totals reconcile with item lines | It reports the receipt count that does not add up |
+| Receipt totals reconcile with item lines | It reports the receipt count that differs by more than 1% |
 | Unusual hours | It flags sales outside 8am–10pm |
 | Unknown categories | It lists them for confirmation |
 
@@ -127,20 +130,23 @@ Nothing is calculated until you confirm. If the summary looks wrong, cancel and 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| "Missing column: line_total" | The export calls it `Amount` or `Total` | Rename the column to `line_total`, or tell Sandwich the mapping |
+| "Missing column: line_total" | The file is not a recognised QuickBooks Sales Detail export and uses different column names | Upload the Sales Detail CSV as exported, or rename the tidy columns to match §9 |
 | Dates show as numbers like 45321 | Excel stored dates as serial numbers | Save as CSV from the POS, or format the column as a date before saving |
 | Currency shows `₦2,500.00` | Formatted text, not a number | Remove the symbol and thousands separators |
 | Every row is a total | You exported the summary report | Export Sales Detail |
 | Receipt numbers repeat across years | The POS reuses numbers | Use `date + receipt` as the key; Sandwich does this automatically |
 | Time column missing | Summary export | Export the transaction list, or use a POS report that includes time |
 | File opens with strange characters | Wrong encoding | Save as CSV UTF-8 |
-| Revenue is double the POS | A total row was imported as a sale | Delete total rows and re-upload |
+| Revenue is double the POS | A summary total row was imported as a sale | Export Sales Detail; Sandwich skips the report-total row automatically |
+| A raw export is rejected as missing columns | The file is not a Sales Detail layout | Check the report is **Sales Detail**, not Item Summary; export it again as CSV |
 
 ---
 
 ## 9. Column mapping
 
-If you need to prepare the file by hand, this is the target. Extra columns are ignored; missing required columns stop the upload.
+QuickBooks POS **Sales Detail** CSVs are the primary upload and do not need this mapping: Sandwich flattens the receipt/item rows and derives `category`, `dish`, `size_code`, `size_meaning`, `hour` and `daypart` using its item rules. Review the category suggestions on the upload screen before continuing.
+
+If you need to prepare a tidy file by hand for another POS, this is the target. Extra columns are ignored; missing required columns stop the upload.
 
 | Sandwich column | Required | Typical QuickBooks column | Notes |
 |---|---|---|---|

@@ -1,18 +1,22 @@
-"""M1 — ingestion and validation (V1-V12).
+"""M1 - ingestion and validation (V1-V12).
 
 Returns an IngestResult with blocking errors, warnings, and a summary.
 Never silently drops rows: every exclusion is counted and explained.
+Accepts both the tidy 16-column sales CSV and a raw QuickBooks POS Sales
+Detail export.
 """
 
 from __future__ import annotations
 
+import io
 import os
 from dataclasses import dataclass, field
 from typing import List
 
 import pandas as pd
 
-from schema import SALES_COLUMNS, validate_columns, load_sales
+from raw_export import parse_raw_export
+from schema import SALES_COLUMNS, validate_columns
 
 KNOWN_CATEGORIES = {
     "Packaging & Fees", "Drinks", "Soups & Swallow Combos", "Proteins",
@@ -39,21 +43,38 @@ class IngestResult:
 
 def _read_raw(path: str, result: IngestResult) -> pd.DataFrame | None:
     # V12: encoding
-    for enc in ("utf-8-sig", "utf-8"):
-        try:
-            with open(path, "r", encoding=enc) as f:
-                f.read()
-            return pd.read_csv(path, encoding=enc)
-        except UnicodeDecodeError:
-            continue
-        except Exception as e:
-            result.add_blocking(f"V12: cannot read file as UTF-8 ({e})")
+    with open(path, "rb") as fh:
+        raw_bytes = fh.read()
+    try:
+        text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        result.add_blocking(
+            "V12: file is not valid UTF-8 or UTF-8 with BOM. Re-export it as UTF-8; "
+            "Latin-1 is not accepted"
+        )
+        return None
+
+    conversion = parse_raw_export(text)
+    if conversion is not None:
+        if conversion.unparsed is not None and len(conversion.unparsed):
+            result.add_blocking(
+                f"V1: {len(conversion.unparsed)} raw export rows could not be read"
+            )
+        if conversion.receipt_mismatches is not None and len(conversion.receipt_mismatches):
+            result.add_warning(
+                f"V8: {len(conversion.receipt_mismatches)} receipts where item lines do not "
+                "match the receipt total"
+            )
+        if conversion.df.empty:
+            result.add_blocking("V11: raw export has no item lines")
             return None
-    result.add_blocking(
-        "V12: file is not valid UTF-8 or UTF-8 with BOM. Re-export it as UTF-8; "
-        "Latin-1 is not accepted"
-    )
-    return None
+        return conversion.df
+
+    try:
+        return pd.read_csv(io.StringIO(text))
+    except Exception as e:
+        result.add_blocking(f"V12: cannot read file as UTF-8 ({e})")
+        return None
 
 
 def same_period(previous, candidate) -> bool:
@@ -63,22 +84,7 @@ def same_period(previous, candidate) -> bool:
     return tuple(previous) == tuple(candidate)
 
 
-def validate(path: str, source: str = "quickbooks") -> IngestResult:
-    result = IngestResult()
-
-    # V11: empty / header-only
-    size = os.path.getsize(path)
-    if size == 0:
-        result.add_blocking("V11: file is empty")
-        return result
-
-    df = _read_raw(path, result)
-    if df is None:
-        return result
-    if len(df) == 0:
-        result.add_blocking("V11: file has a header but no data rows")
-        return result
-
+def _validate_frame_into(df: pd.DataFrame, source: str, result: IngestResult) -> IngestResult:
     # V1: all 16 columns present
     col_errors = validate_columns(df)
     for e in col_errors:
@@ -92,7 +98,7 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
         return result
 
     # Reorder to canonical
-    df = df[[c for c in __import__("schema").SALES_COLUMNS]].copy()
+    df = df[[c for c in SALES_COLUMNS]].copy()
 
     # V2: dates parse; plausible range
     df["date"] = pd.to_datetime(df["date"], errors="coerce", format="%Y-%m-%d")
@@ -107,14 +113,14 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
     # V3: line_total numeric and non-negative except refunds
     if not pd.api.types.is_numeric_dtype(df["line_total"]):
         result.add_blocking("V3: line_total is not numeric")
-    neg = (df["line_total"] < 0).sum()
+    neg = (df["line_total"] < 0).sum() if pd.api.types.is_numeric_dtype(df["line_total"]) else 0
     if neg:
         result.add_warning(f"V10: {neg} rows have negative line_total (refunds?)")
 
     # V4: qty numeric and non-zero
     if not pd.api.types.is_numeric_dtype(df["qty"]):
         result.add_blocking("V4: qty is not numeric")
-    zero_qty = (df["qty"] == 0).sum()
+    zero_qty = (df["qty"] == 0).sum() if pd.api.types.is_numeric_dtype(df["qty"]) else 0
     if zero_qty:
         result.add_blocking(f"V4: {zero_qty} rows have qty == 0")
 
@@ -130,16 +136,18 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
         result.add_warning(f"V6: {dups} duplicate rows detected")
 
     # V7: hour range
-    bad_hour = ((df["hour"] < 0) | (df["hour"] > 23)).sum()
-    if bad_hour:
-        result.add_blocking(f"V7: {bad_hour} rows have hour outside 0-23")
-    unusual = ((df["hour"] < 8) | (df["hour"] > 22)).sum()
-    if unusual:
-        result.add_warning(f"V7: {unusual} rows have hour outside the usual 8-22 range")
+    if pd.api.types.is_numeric_dtype(df["hour"]):
+        bad_hour = ((df["hour"] < 0) | (df["hour"] > 23)).sum()
+        if bad_hour:
+            result.add_blocking(f"V7: {bad_hour} rows have hour outside 0-23")
+        unusual = ((df["hour"] < 8) | (df["hour"] > 22)).sum()
+        if unusual:
+            result.add_warning(f"V7: {unusual} rows have hour outside the usual 8-22 range")
+    else:
+        result.add_blocking("V7: hour is not numeric")
 
-    # V8: receipt totals reconcile to item lines within 1%
-    # (receipt_total not in schema; skip hard check, warn if a receipt_total column exists)
-    # Not applicable to canonical schema; no-op.
+    # V8: receipt totals reconcile to item lines is checked from the raw export
+    # before conversion (receipt_total is intentionally not in the 16-column schema).
 
     # V9: categories outside known set
     unknown_cats = set(df["category"].dropna().unique()) - KNOWN_CATEGORIES
@@ -150,8 +158,6 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
         result.ok = False
         return result
 
-    # Build canonical frame via schema loader path
-    df = load_sales(path) if False else df
     # Apply derived columns
     from schema import add_derived
     df["date"] = pd.to_datetime(df["date"]).dt.date
@@ -167,3 +173,33 @@ def validate(path: str, source: str = "quickbooks") -> IngestResult:
         "trading_days": int(df["date"].nunique()),
     }
     return result
+
+
+def validate_frame(df: pd.DataFrame, source: str = "quickbooks") -> IngestResult:
+    """Validate a canonical sales frame already in memory."""
+    result = IngestResult()
+    if df is None or len(df) == 0:
+        result.add_blocking("V11: file has a header but no data rows")
+        return result
+    return _validate_frame_into(df, source, result)
+
+
+def validate(path: str, source: str = "quickbooks") -> IngestResult:
+    result = IngestResult()
+
+    # V11: empty / header-only
+    size = os.path.getsize(path)
+    if size == 0:
+        result.add_blocking("V11: file is empty")
+        return result
+
+    df = _read_raw(path, result)
+    if df is None or result.blocking:
+        if df is not None and len(df) == 0:
+            result.add_blocking("V11: file has a header but no data rows")
+        return result
+    if len(df) == 0:
+        result.add_blocking("V11: file has a header but no data rows")
+        return result
+
+    return _validate_frame_into(df, source, result)

@@ -7,6 +7,8 @@ Product logic lives here. Nothing in this folder imports Streamlit or renders an
 | Module | Responsibility | Status |
 |---|---|---|
 | `schema.py` | The 16-column contract, dtypes, required/optional columns, derived columns | M0 done |
+| `raw_export.py` | Detect and flatten raw QuickBooks POS Sales Detail exports; count every skipped/unreadable row and reconcile receipt totals | Done |
+| `item_rules.py` | Derive `category`, `dish`, `size_code` and `size_meaning` from raw item names | Done |
 | `ingest.py` | Read CSV, run V1–V12, derive month/weekday/hour columns | M0–M1 done |
 | `upload_checks.py` | Upload screen summary and review/fix checks | M1 done |
 | `costs.py` | Cost-book operations, `unit_cost` lookup, coverage, bulk paste, negative-margin confirmation | M3 done |
@@ -37,9 +39,9 @@ cd C:\Users\USER\Downloads\Sandwich
 pytest 1_Scripts\tests -q
 ```
 
-Expected: **69 passed** (M0–M2, M1 ingestion, M3 costs/expenses/gate, M4 pages/filters, M5 reporting/export).
+Expected: **74 passed** (M0–M2, M1 ingestion and raw POS exports, M3 costs/expenses/gate, M4 pages/filters, M5 reporting/export).
 
-Fixtures for bad uploads belong in `1_Scripts\tests\fixtures\` and must cover the eight blocking cases in the PRD (M1).
+Fixtures for bad uploads belong in `1_Scripts\tests\fixtures\` and must cover the eight blocking cases in the PRD (M1). `raw_pos_export.csv` is a synthetic raw Sales Detail fixture; never add client 2025/2026 data.
 
 ## Baseline check
 

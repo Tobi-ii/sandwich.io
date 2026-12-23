@@ -11,7 +11,7 @@ SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ROOT = os.path.abspath(os.path.join(SCRIPTS, ".."))
 sys.path.insert(0, SCRIPTS)
 
-from ingest import validate, same_period  # noqa: E402
+from ingest import validate, validate_frame, same_period  # noqa: E402
 from upload_checks import analyse_bytes, add_blocking_checks  # noqa: E402
 
 BASELINE = os.path.join(ROOT, "0_Inputs", "PowerBI_Sales.csv")
@@ -140,3 +140,16 @@ def test_1_6_same_period_reupload_is_detected():
     assert same_period(jan, (pd.Timestamp("2024-01-04"), pd.Timestamp("2024-06-30"))) is False
     assert same_period(None, jan) is False
     assert same_period(jan, None) is False
+
+
+def test_ui_frame_validation_reports_missing_optional_canonical_columns():
+    # The upload checks only need six columns, so a tidy file missing e.g.
+    # `hour` passes analyse() and is then stopped by V1 frame validation.
+    frame = pd.read_csv(BASELINE).head(5).drop(columns=["hour"])
+    report = analyse_bytes(frame.to_csv(index=False).encode("utf-8"))
+    assert report.ok_to_continue is True
+    assert report.canonical is not None
+
+    res = validate_frame(report.canonical)
+    assert res.ok is False
+    assert any("V1" in msg and "hour" in msg for msg in res.blocking)

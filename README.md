@@ -18,7 +18,7 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
 | Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload → review → costs → six-tab dashboard with collapsible shared filters (`3_App\app.py`) |
-| Automated tests | `python -m pytest -q` → 69 passed |
+| Automated tests | `python -m pytest -q` → 74 passed |
 | Milestone evidence | `M0`–`M5` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\evidence\M5\` |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
@@ -89,6 +89,8 @@ Sandwich\
 │  └─ paths_reference.py
 ├─ 1_Scripts\              pipeline, metrics, tests
 │  ├─ schema.py            16-column contract and loader
+│  ├─ raw_export.py        raw QuickBooks Sales Detail flattener and receipt checks
+│  ├─ item_rules.py        category/dish/size rules for raw item names
 │  ├─ ingest.py            validation rules
 │  ├─ upload_checks.py     upload summary and data checks
 │  ├─ costs.py             cost book, coverage, gate, negative-margin helpers
@@ -99,10 +101,11 @@ Sandwich\
 │  ├─ filters.py          shared filter context/application and Net Profit blocking
 │  ├─ dashboard.py        pure data builders for the six dashboard pages
 │  ├─ demo_data.py         deterministic synthetic demo dataset
-│  └─ tests\               test_metrics.py, test_metrics_gate.py, test_m1_ingest.py, test_m3.py, test_m4.py, fixtures\ (8 bad CSVs)
+│  └─ tests\               test_metrics.py, test_metrics_gate.py, test_m1_ingest.py, test_raw_export.py, test_m3.py, test_m4.py, fixtures\ (8 bad CSVs + synthetic raw export)
 ├─ 2_Data\                 SQLite DB and uploads (git-ignored)
 ├─ 3_App\                  Streamlit application
 │  ├─ app.py               site shell, auth/checkout, upload flow, six-tab dashboard
+│  ├─ loader.py            reusable SVG/CSS sandwich loader
 │  ├─ shared.py            sidebar filters and filter context
 │  ├─ theme.py             design tokens and CSS
 │  └─ ui_components.py     KPI cards, gate panel, charts, tables
