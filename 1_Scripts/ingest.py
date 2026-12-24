@@ -15,7 +15,7 @@ from typing import List
 
 import pandas as pd
 
-from raw_export import parse_raw_export
+from raw_export import is_xlsx_bytes, parse_excel_export, parse_raw_export
 from schema import SALES_COLUMNS, validate_columns
 
 KNOWN_CATEGORIES = {
@@ -41,10 +41,38 @@ class IngestResult:
         self.warnings.append(msg)
 
 
+def _raw_conversion_df(conversion, result: IngestResult) -> pd.DataFrame | None:
+    if conversion.unparsed is not None and len(conversion.unparsed):
+        result.add_blocking(
+            f"V1: {len(conversion.unparsed)} raw export rows could not be read"
+        )
+    if conversion.receipt_mismatches is not None and len(conversion.receipt_mismatches):
+        result.add_warning(
+            f"V8: {len(conversion.receipt_mismatches)} receipts where item lines do not "
+            "match the receipt total"
+        )
+    if conversion.df.empty:
+        result.add_blocking("V11: raw export has no item lines")
+        return None
+    return conversion.df
+
+
 def _read_raw(path: str, result: IngestResult) -> pd.DataFrame | None:
-    # V12: encoding
+    # V12: encoding (CSV) or readable workbook (.xlsx)
     with open(path, "rb") as fh:
         raw_bytes = fh.read()
+    if is_xlsx_bytes(raw_bytes):
+        try:
+            conversion = parse_excel_export(raw_bytes)
+        except Exception as e:
+            result.add_blocking(f"V12: Excel workbook could not be read ({e})")
+            return None
+        if conversion is None:
+            result.add_blocking(
+                "V12: Excel workbook does not contain a QuickBooks Sales Detail layout"
+            )
+            return None
+        return _raw_conversion_df(conversion, result)
     try:
         text = raw_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -56,19 +84,7 @@ def _read_raw(path: str, result: IngestResult) -> pd.DataFrame | None:
 
     conversion = parse_raw_export(text)
     if conversion is not None:
-        if conversion.unparsed is not None and len(conversion.unparsed):
-            result.add_blocking(
-                f"V1: {len(conversion.unparsed)} raw export rows could not be read"
-            )
-        if conversion.receipt_mismatches is not None and len(conversion.receipt_mismatches):
-            result.add_warning(
-                f"V8: {len(conversion.receipt_mismatches)} receipts where item lines do not "
-                "match the receipt total"
-            )
-        if conversion.df.empty:
-            result.add_blocking("V11: raw export has no item lines")
-            return None
-        return conversion.df
+        return _raw_conversion_df(conversion, result)
 
     try:
         return pd.read_csv(io.StringIO(text))

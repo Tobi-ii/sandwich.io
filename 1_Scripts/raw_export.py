@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 import io
+import math
 import re
 from typing import Any
 
@@ -94,6 +95,67 @@ def _quick_header_index(text: str, delimiter: str) -> int | None:
 def is_raw_export(text: str) -> bool:
     """True when *text* looks like a QuickBooks POS Sales Detail export."""
     return _quick_header_index(text, _detect_delimiter(text)) is not None
+
+
+def is_xlsx_bytes(raw: bytes) -> bool:
+    """True when *raw* starts like a ZIP container (.xlsx workbooks are ZIP files)."""
+    return raw.startswith(b"PK")
+
+
+def _excel_cell_text(value: Any) -> str:
+    """Turn an openpyxl cell value into the text-ish tokens the parser expects."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        if value.hour == value.minute == value.second == value.microsecond == 0:
+            return value.strftime("%Y-%m-%d")
+        if value.year <= 1900:
+            return value.strftime("%H:%M:%S")
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, time):
+        return value.strftime("%H:%M:%S")
+    if isinstance(value, timedelta):
+        total = int(value.total_seconds())
+        sign = "-" if total < 0 else ""
+        total = abs(total)
+        hours, rem = divmod(total, 3600)
+        minutes, seconds = divmod(rem, 60)
+        return f"{sign}{hours:02d}:{minutes:02d}:{seconds:02d}"
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return ""
+        if value.is_integer():
+            return str(int(value))
+        return format(value, ".15g")
+    return str(value)
+
+
+def _excel_rows(raw: bytes) -> list[list[str]]:
+    """Read the Sales Detail sheet (or first sheet) of an .xlsx workbook."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    try:
+        names = list(wb.sheetnames)
+        target_name = next(
+            (name for name in names if name.strip().lower() == "sales detail"),
+            names[0] if names else None,
+        )
+        if target_name is None:
+            return []
+        ws = wb[target_name]
+        return [
+            [_excel_cell_text(value) for value in row]
+            for row in ws.iter_rows(values_only=True)
+        ]
+    finally:
+        wb.close()
 
 
 def _parse_number(value: Any) -> float | None:
@@ -234,14 +296,12 @@ def _empty_sales() -> pd.DataFrame:
     return pd.DataFrame({col: pd.Series(dtype="object") for col in SALES_COLUMNS})
 
 
-def parse_raw_export(text: str) -> RawConversion | None:
-    """Parse a raw Sales Detail export, or return ``None`` for any other CSV."""
-    delimiter = _detect_delimiter(text)
-    if _quick_header_index(text, delimiter) is None:
-        return None
-
-    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-    header_idx = next((i for i, rownum in enumerate(rows) if _is_raw_header(rownum)), None)
+def parse_raw_export_rows(rows: list[list[str]] | list[tuple[str, ...]]) -> RawConversion | None:
+    """Parse already-split rows from a raw Sales Detail export."""
+    header_idx = next(
+        (i for i, row in enumerate(rows[:200]) if _is_raw_header(row)),
+        None,
+    )
     if header_idx is None:
         return None
 
@@ -363,3 +423,22 @@ def parse_raw_export(text: str) -> RawConversion | None:
         ),
     }
     return RawConversion(df=df, stats=stats, receipt_mismatches=mismatches, unparsed=unparsed_df)
+
+
+def parse_raw_export(text: str) -> RawConversion | None:
+    """Parse a raw Sales Detail CSV/text export, or return ``None`` for any other CSV."""
+    delimiter = _detect_delimiter(text)
+    if _quick_header_index(text, delimiter) is None:
+        return None
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    return parse_raw_export_rows(rows)
+
+
+def parse_excel_export(raw: bytes) -> RawConversion | None:
+    """Parse a QuickBooks Sales Detail .xlsx workbook.
+
+    Uses the sheet named ``Sales Detail`` when present, otherwise the first
+    sheet. Returns ``None`` when the chosen sheet has no Sales Detail header.
+    Malformed workbook bytes raise and are handled by the caller.
+    """
+    return parse_raw_export_rows(_excel_rows(raw))

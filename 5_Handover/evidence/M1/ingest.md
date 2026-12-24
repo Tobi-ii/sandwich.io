@@ -1,6 +1,6 @@
 # M1 — Ingestion, validation and upload UI
 
-All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline. Raw QuickBooks POS Sales Detail acceptance was added and re-verified on 2026-12-23.
+All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline. Raw QuickBooks POS Sales Detail acceptance was added and re-verified on 2026-12-23. Excel (`.xlsx`) Sales Detail upload support was added and verified on 2026-12-24.
 
 ## Test command
 
@@ -8,7 +8,7 @@ All six M1 KPIs pass. Verified on 2026-12-21 against the 2024 baseline. Raw Quic
 python -m pytest -q
 ```
 
-Result: **74 passed** (includes the M1 tests in `1_Scripts\tests\test_m1_ingest.py` and the raw-export tests in `1_Scripts\tests\test_raw_export.py`).
+Result: **77 passed** (includes the M1 tests in `1_Scripts\tests\test_m1_ingest.py` and the raw CSV/Excel tests in `1_Scripts\tests\test_raw_export.py`).
 
 ## KPI results
 
@@ -65,11 +65,21 @@ A raw POS "Sales Detail" CSV is now accepted directly and converted to the 16-co
 - `python -m pytest -q` → **74 passed** on 2026-12-23.
 - Local browser upload (raw 2024 export, 2.7 MB): review screen shows revenue ₦99,142,030, 9,267 receipts, 33,222 sales lines, 353 of 355 days; Continue → costs → dashboard loads without exceptions.
 
+## Excel (.xlsx) QuickBooks Sales Detail acceptance (2026-12-24)
+
+QuickBooks Sales Detail workbooks are accepted directly without converting to CSV, using the same validation, counts and dashboard flow:
+
+- Synthetic fixture `1_Scripts\tests\fixtures\raw_pos_export.xlsx`: 5 item lines from 3 receipts, with date/time/number cells, preamble, footer and extra sheets; conversion matches the CSV fixture frame exactly (dates, times, receipt keys, categories, dayparts, totals, receipt reconciliation, unreadable-row blocking).
+- Sheet rule tested: `Sales Detail` is selected when present; otherwise the first sheet is read and other sheets ignored.
+- Error paths tested: broken workbook bytes → `Excel file` fix check; workbook without Sales Detail layout → `Excel format` fix check; malformed item row → counted in `Unparsed rows` and blocked; workbook file path validated identically via `ingest.validate`.
+- Attached 2024 workbook structurally verified locally (not committed): 42,498 rows → **33,222** item lines from **9,267** receipts, revenue **₦99,142,030**, 2024-01-04 to 2024-12-23, 353 trading days; same exclusions counted (1 zero-value receipt row, report-total row with mismatch noted), no unparsed rows.
+- `python -m pytest -q` → **77 passed** on 2026-12-24.
+
 ## Changes made for M1
 
-- `1_Scripts\raw_export.py` — detect raw QuickBooks Sales Detail layout, convert receipt/item rows to the canonical 16 columns, count skipped/unreadable rows, reconcile receipt totals.
+- `1_Scripts\raw_export.py` — detect raw QuickBooks Sales Detail layout, convert receipt/item rows to the canonical 16 columns, count skipped/unreadable rows, reconcile receipt totals; read `.xlsx` workbooks (`Sales Detail` sheet or first sheet) into the same row parser.
 - `1_Scripts\item_rules.py` — category, dish and size-code rules ported from the reference material so the pipeline has no runtime dependency on `0_Inputs`.
 - `1_Scripts\ingest.py` — UTF-8/BOM encoding detection, actionable Latin-1 message, `same_period()` helper, explicit date parsing format; accepts raw exports and validates already-parsed frames without a temp file.
-- `1_Scripts\upload_checks.py` — encoding pre-check with UTF-8 guidance, empty-file message, `add_blocking_checks()` to surface ingest rules in the upload UI; raw-export summary and receipt reconciliation checks.
+- `1_Scripts\upload_checks.py` — encoding pre-check with UTF-8 guidance, empty-file message, `add_blocking_checks()` to surface ingest rules in the upload UI; raw-export summary and receipt reconciliation checks; `.xlsx` detection and friendly workbook errors before UTF-8 decoding.
 - `3_App\app.py` — merge ingest blocking rules into upload checks; same-period re-upload prompt with Replace / Keep; superseded history retained in session; "Upload a different file" control; cache upload analysis per file hash; reusable sandwich loader around blocking operations.
 - `1_Scripts\tests\test_m1_ingest.py`, `1_Scripts\tests\test_raw_export.py` — M1 and raw-export test suites.

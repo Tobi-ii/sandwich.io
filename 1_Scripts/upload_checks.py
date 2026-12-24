@@ -16,7 +16,12 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from raw_export import RawConversion, parse_raw_export
+from raw_export import (
+    RawConversion,
+    is_xlsx_bytes,
+    parse_excel_export,
+    parse_raw_export,
+)
 from schema import SALES_COLUMNS
 
 REQUIRED = ["date", "receipt_key", "item_name", "qty", "unit_price", "line_total"]
@@ -56,7 +61,7 @@ def read_csv(raw: bytes) -> pd.DataFrame:
 def _raw_summary_text(conv: RawConversion) -> str:
     s = conv.stats
     bits = [
-        f"Read {s['file_rows']:,} CSV rows.",
+        f"Read {s['file_rows']:,} rows.",
         f"Converted {s['item_rows']:,} sales lines from {s['receipts_with_items']:,} receipts.",
         f"Skipped {_n(s['rows_before_header'], 'title/header row', 'title/header rows')}, "
         f"{_n(s['blank_rows'], 'blank row', 'blank rows')} and "
@@ -118,6 +123,18 @@ def analyse_bytes(raw: bytes) -> Report:
         return Report(False, [Check("fix", "File",
                                     "This file is empty. Export the sales report again with the sales lines included.")],
                       None)
+    if is_xlsx_bytes(raw):
+        try:
+            excel_conv = parse_excel_export(raw)
+        except Exception:
+            return Report(False, [Check("fix", "Excel file",
+                                        "This Excel workbook could not be read. Open it in Excel and save it "
+                                        "as a standard .xlsx workbook, then upload it again.")], None)
+        if excel_conv is None:
+            return Report(False, [Check("fix", "Excel format",
+                                        "This workbook does not contain a QuickBooks Sales Detail layout. "
+                                        "Upload the Sales Detail export (CSV or Excel) or the tidy 16-column CSV.")], None)
+        return _analyse_raw(excel_conv)
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:

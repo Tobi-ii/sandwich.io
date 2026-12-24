@@ -1154,7 +1154,7 @@ def render_upload_flow():
     if ss.raw is None:
         st.markdown(steps_html(0), unsafe_allow_html=True)
         src = st.selectbox("Source system", list(SOURCE_SYSTEMS.keys()), help="Other POS systems will be added later.")
-        f = st.file_uploader("Sales export (CSV)", type="csv", key="first")
+        f = st.file_uploader("Sales export (CSV or Excel)", type=["csv", "xlsx"], key="first")
         if f is not None:
             take(f)
         st.markdown('<p class="foot">The checks only flag things for review. Nothing in your file is changed or removed.</p>', unsafe_allow_html=True)
@@ -1201,7 +1201,7 @@ def render_upload_flow():
                 ss.reupload_open = True
                 st.rerun()
         if ss.get("reupload_open"):
-            f2 = st.file_uploader("Choose a different sales export (CSV)", type="csv", key="reupload_file")
+            f2 = st.file_uploader("Choose a different sales export (CSV or Excel)", type=["csv", "xlsx"], key="reupload_file")
             if f2 is not None:
                 take(f2, prompt_same_period=True)
 

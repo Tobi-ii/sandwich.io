@@ -102,7 +102,7 @@ Sandwich's defensible differences:
 
 | Area | Included |
 |---|---|
-| Ingestion | CSV upload: raw QuickBooks POS Sales Detail exports or the tidy 16-column Sandwich schema; conversion; validation; summary; explicit row-level rejects |
+| Ingestion | CSV or Excel (.xlsx) upload: raw QuickBooks POS Sales Detail exports or the tidy 16-column Sandwich schema; conversion; validation; summary; explicit row-level rejects |
 | Cost book | Per-`item_name` unit cost entry, sorted by revenue, searchable, persistent |
 | Expenses | Dated expense entry with `spread` in day / month / quarter / year; allocation preview |
 | Dashboard | Six tabs: Overview, Sales, Menu & Dishes, Trading Hours, Payments, Profit & P&L |
@@ -119,7 +119,7 @@ Sandwich's defensible differences:
 - React / Next.js frontend
 - Multi-tenant accounts, real authentication, billing (the Phase 0 site shell is demo-only)
 - Direct QuickBooks/POS API integration
-- Other POS export formats beyond raw QuickBooks POS Sales Detail and the tidy 16-column schema
+- Other POS export formats beyond raw QuickBooks POS Sales Detail (CSV or .xlsx workbook) and the tidy 16-column schema
 - AI chat or AI-generated commentary
 - Mobile layouts (desktop-first at 1280 px and above)
 - Email scheduling, alerts, benchmarking against other restaurants
@@ -136,7 +136,7 @@ Multi-restaurant tenancy, subscriptions, additional POS adapters, automated refr
 ### 7.1 First run — the ten-minute promise
 
 1. Owner opens Sandwich. One screen: "Upload your sales export."
-2. Drops a CSV. Sandwich validates: columns, dates, duplicates, quantities, totals.
+2. Drops a CSV or Excel (.xlsx) sales export. Sandwich validates: columns, dates, duplicates, quantities, totals.
 3. Sandwich shows a summary: rows, date range, receipts, revenue, top category, warnings. Nothing is calculated silently.
 4. Sandwich shows the **Menu cost list**, sorted by revenue, with the top 20 highlighted and a progress bar: "Costs entered cover 42% of revenue. Reach 95% to unlock profit."
 5. Owner enters costs for the highlighted items, or skips. Skipping is allowed; the Profitability page stays gated.
@@ -166,8 +166,8 @@ Multi-restaurant tenancy, subscriptions, additional POS adapters, automated refr
 
 ### FR-1 Ingestion
 
-- Accept `.csv` (UTF-8, comma-separated) up to 50 MB.
-- Accept a raw QuickBooks POS **Sales Detail** export directly: detect its title rows, receipt lines, item lines and report-total row, then convert to the canonical 16-column schema. Count every preamble, blank and total row; unreadable rows block the upload with their line numbers.
+- Accept `.csv` (UTF-8, comma-separated) and `.xlsx` workbooks up to 50 MB.
+- Accept a raw QuickBooks POS **Sales Detail** export directly in CSV or Excel: detect its title rows, receipt lines, item lines and report-total row, then convert to the canonical 16-column schema. For `.xlsx`, read the `Sales Detail` sheet when present, otherwise the first sheet, and ignore other sheets. Count every preamble, blank and total row; unreadable rows block the upload with their line numbers.
 - Require exactly the 16 columns in §11.1 after conversion. Extra columns are ignored with a warning; missing columns are a hard error naming each one.
 - Parse `date` as a date; `time` as text; numeric fields as numbers.
 - Reject the file if any row has an unparseable date or non-numeric `qty`, `unit_price`, or `line_total`.
@@ -191,7 +191,7 @@ Run and display these checks before enabling the dashboard:
 | V9 | Categories outside the known set | Warning, listed |
 | V10 | Negative `line_total` rows | Warning, listed |
 | V11 | File is empty or header-only | Blocking |
-| V12 | Encoding is readable UTF-8 (or UTF-8 with BOM) | Blocking |
+| V12 | CSV encoding is readable UTF-8 (or UTF-8 with BOM); .xlsx workbook is readable | Blocking |
 
 **Reconciliation rule:** sum `line_total` per `receipt_key` and compare with the receipt-level total if the export provides one. Do **not** use `receipt_total` as a revenue measure — it double-counts. It exists only for reconciliation.
 
@@ -643,7 +643,7 @@ Sandwich\
 ├── 0_Inputs\            reference data and frozen source artifacts
 ├── 1_Scripts\           pipeline, metrics, allocation, validation
 │   ├── schema.py        column contract and dtypes
-│   ├── raw_export.py    QuickBooks Sales Detail flattener
+│   ├── raw_export.py    QuickBooks Sales Detail flattener (CSV and .xlsx)
 │   ├── item_rules.py    category, dish and size rules for raw items
 │   ├── ingest.py        read, validate, derive
 │   ├── metrics.py       39 measures as pure functions
@@ -662,8 +662,8 @@ Sandwich\
 ### 14.3 Processing flow
 
 ```
-CSV upload
-  → ingest.read (encoding, delimiter)
+CSV or .xlsx upload
+  → ingest.read (encoding/delimiter or Excel sheet, dates, times, numbers)
   → raw_export.parse (QuickBooks Sales Detail → 16-column rows, if raw)
   → ingest.validate (V1–V12)
   → ingest.derive (month, weekday, hour_time)
