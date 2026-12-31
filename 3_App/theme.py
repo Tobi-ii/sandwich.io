@@ -861,33 +861,34 @@ header[data-testid="stHeader"] { display:none !important; }
   background:#fff; border:1px solid var(--line); border-radius:14px; padding:1rem 1.1rem;
   margin:.9rem 0 .75rem; box-shadow:var(--shadow-sm);
 }
-.st-key-crm_passport {
-  position:sticky; top:4.4rem; align-self:flex-start;
-}
+.st-key-crm_passport { align-self:flex-start; }
 .crm-passport-card {
-  margin-top:0; border-radius:16px; border-color:var(--accent-border);
-  box-shadow:0 14px 34px rgba(30,34,43,.08);
-  background:linear-gradient(180deg,#FFFDF9 0%,#FFFFFF 34%);
+  margin-top:0; border-radius:14px; border:1px solid var(--line);
+  box-shadow:var(--shadow-sm); background:#fff; padding:1rem 1rem .9rem;
 }
-.crm-passport-top { display:flex; align-items:center; gap:.8rem; margin-bottom:.8rem; padding-bottom:.8rem; border-bottom:1px dashed var(--line); }
-.crm-passport-avatar {
-  width:52px; height:52px; flex:0 0 52px; border-radius:50%;
-  display:grid; place-items:center; font-family:var(--display); font-weight:800;
-  font-size:1.05rem; color:#8A4A0B; background:var(--accent-light);
-  border:1px solid var(--accent-border);
+.crm-passport-head {
+  display:flex; justify-content:space-between; align-items:flex-start; gap:.9rem;
+  padding-bottom:.75rem; margin-bottom:.15rem; border-bottom:1px solid var(--line-soft);
 }
-.crm-passport-id { min-width:0; }
-.crm-passport-kicker { color:var(--accent); font-size:.62rem; font-weight:800; letter-spacing:.11em; text-transform:uppercase; margin-bottom:.12rem; }
-.crm-passport-badges { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.35rem; }
-.crm-passport-badge { display:inline-block; border-radius:999px; padding:.15rem .52rem; font-size:.67rem; font-weight:700; border:1px solid var(--line); color:var(--muted); background:var(--page); }
-.crm-passport-badge.ok { color:#065F46; background:#ECFDF5; border-color:#A7F3D0; }
-.crm-passport-badge.used { color:#7F1D1D; background:#FEF2F2; border-color:#FECACA; }
-.crm-passport-badge.off { color:#7A3E06; background:#FFF7ED; border-color:#FED7AA; }
+.crm-passport-name-wrap { min-width:0; }
+.crm-passport-kicker { color:var(--muted); font-size:.64rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; margin-bottom:.2rem; }
+.crm-passport-badges { display:flex; flex-wrap:wrap; gap:.35rem; justify-content:flex-end; }
+.crm-passport-badge { display:inline-block; border-radius:999px; padding:.18rem .55rem; font-size:.67rem; font-weight:600; border:1px solid var(--line); color:var(--muted); background:#FAFAFA; white-space:nowrap; }
+.crm-passport-badge.ok { color:#166534; background:#F0FDF4; border-color:#BBF7D0; }
+.crm-passport-badge.used { color:#991B1B; background:#FEF2F2; border-color:#FECACA; }
+.crm-passport-badge.off { color:#6B7280; background:#F9FAFB; border-color:#E5E7EB; }
 .crm-passport-rows { margin-top:.1rem; }
-.crm-detail-title { font-family:var(--display); font-weight:700; font-size:1.05rem; color:var(--ink); margin:0 0 .1rem; line-height:1.25; }
-.crm-detail-row { display:flex; justify-content:space-between; gap:1rem; padding:.42rem 0; border-bottom:1px solid var(--line-soft); font-size:.84rem; color:var(--muted); }
-.crm-detail-row:last-child { border-bottom:none; }
+.crm-detail-title { font-family:var(--display); font-weight:700; font-size:1.2rem; color:var(--ink); margin:0; line-height:1.2; }
+.crm-detail-row { display:flex; justify-content:space-between; gap:1rem; padding:.55rem 0; border-bottom:1px solid var(--line-soft); font-size:.84rem; color:var(--muted); }
+.crm-detail-row:last-child { border-bottom:none; padding-bottom:.1rem; }
 .crm-detail-row b { color:var(--ink); font-weight:600; text-align:right; word-break:break-word; }
+.crm-passport-empty {
+  background:#FCFCFD; border:1px dashed var(--line); border-radius:14px;
+  padding:1.25rem 1rem; color:var(--muted); min-height:180px;
+  display:flex; flex-direction:column; justify-content:center;
+}
+.crm-passport-empty-title { font-family:var(--display); font-size:1rem; font-weight:700; color:var(--ink); margin-bottom:.2rem; }
+.crm-passport-empty p { margin:0; font-size:.84rem; line-height:1.55; }
 .crm-outreach-summary {
   background:#fff; border:1px solid var(--line); border-radius:12px; padding:.65rem .85rem;
   margin:.35rem 0 .75rem; color:var(--muted); font-size:.84rem; line-height:1.5;

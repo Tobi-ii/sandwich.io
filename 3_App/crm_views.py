@@ -225,13 +225,13 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
     status = selected.get("discount_status") or ""
     label = selected.get("discount_label") or ""
     details = [
-        ("Phone", selected.get("phone") or "—"),
-        ("Email", selected.get("email") or "—"),
-        ("Birthday", selected.get("birthday") or "—"),
-        ("Joined", selected.get("created_at") or "—"),
+        ("Phone", selected.get("phone") or "?"),
+        ("Email", selected.get("email") or "?"),
+        ("Birthday", selected.get("birthday") or "?"),
+        ("Joined", selected.get("created_at") or "?"),
     ]
     if code:
-        details.append(("Offer", label or "—"))
+        details.append(("Offer", label or "?"))
     if selected.get("discount_redeemed_at"):
         details.append((
             "Redeemed",
@@ -254,18 +254,18 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
     if code:
         status_text = status.title() if status else "Issued"
         status_cls = "used" if status == "redeemed" else "ok"
-        code_badge = f'<span class="crm-passport-badge {status_cls}">{_esc(code)} · {_esc(status_text)}</span>'
+        code_badge = f'<span class="crm-passport-badge {status_cls}">{_esc(code)} ? {_esc(status_text)}</span>'
     else:
         code_badge = '<span class="crm-passport-badge off">No code</span>'
     st.markdown(
         f'<div class="crm-detail-card crm-passport-card">'
-        f'<div class="crm-passport-top">'
-        f'<div class="crm-passport-avatar">{_esc(_initials(selected.get("name")))}</div>'
-        f'<div class="crm-passport-id">'
-        f'<div class="crm-passport-kicker">Customer passport</div>'
+        f'<div class="crm-passport-head">'
+        f'<div class="crm-passport-name-wrap">'
+        f'<div class="crm-passport-kicker">Selected customer</div>'
         f'<div class="crm-detail-title">{_esc(selected.get("name"))}</div>'
+        f'</div>'
         f'<div class="crm-passport-badges">{consent_badge}{code_badge}</div>'
-        f"</div></div>"
+        f"</div>"
         f'<div class="crm-passport-rows">{cells}</div>'
         f"</div>",
         unsafe_allow_html=True,
@@ -669,27 +669,67 @@ def render_customers_page(
             )
     else:
         book_col, passport_col = st.columns([1.55, 1.0], gap="medium")
+        frame = _customer_frame(
+            filtered,
+            include_notes_tags=crm_lib.feature_enabled(plan, "notes_tags"),
+        )
+        selected = None
         with book_col:
-            table_card(
-                "Customers",
-                _customer_frame(
-                    filtered,
-                    include_notes_tags=crm_lib.feature_enabled(plan, "notes_tags"),
-                ),
-                caption=f"{len(filtered)} shown, newest first.",
-            )
-            labels = [f'{customer["name"]} · {customer["phone"]}' for customer in filtered]
-            selected_index = st.selectbox(
-                "View customer",
-                options=list(range(len(filtered))),
-                format_func=lambda index: labels[index],
-                key="crm_selected_customer",
-            )
-        selected = filtered[selected_index]
-        with passport_col:
-            with st.container(key="crm_passport"):
-                _render_customer_detail(store, plan, selected, user)
+            with st.container(key="card_table_customers"):
+                st.markdown('<div class="chart-title">Customers</div>', unsafe_allow_html=True)
+                st.caption(f"{len(filtered)} shown, newest first. Click a row to view details; click it again to close.")
+                event = st.dataframe(
+                    frame,
+                    hide_index=True,
+                    width="stretch",
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key=f"crm_customer_table_{ss.get('crm_table_ver', 0)}",
+                )
+            selected_rows = []
+            try:
+                selected_rows = list((event.selection or {}).get("rows") or [])
+            except Exception:
+                try:
+                    selected_rows = list(event.selection.rows)  # type: ignore[attr-defined]
+                except Exception:
+                    selected_rows = []
+            if selected_rows:
+                idx = int(selected_rows[0])
+                if 0 <= idx < len(filtered):
+                    candidate = filtered[idx]
+                    prev_id = ss.get("crm_passport_customer_id")
+                    if prev_id == candidate.get("id"):
+                        ss["crm_passport_customer_id"] = None
+                        ss["crm_table_ver"] = ss.get("crm_table_ver", 0) + 1
+                        st.rerun()
+                    ss["crm_passport_customer_id"] = candidate.get("id")
+                    selected = candidate
+                else:
+                    ss["crm_passport_customer_id"] = None
+            else:
+                # No active dataframe selection. Clear unless a matching id was
+                # explicitly set (used by tests / programmatic selection).
+                wanted = ss.get("crm_passport_customer_id")
+                if wanted is not None:
+                    selected = next((c for c in filtered if c.get("id") == wanted), None)
+                    if selected is None:
+                        ss["crm_passport_customer_id"] = None
+                else:
+                    ss["crm_passport_customer_id"] = None
 
+        with passport_col:
+            if selected is None:
+                st.markdown(
+                    '<div class="crm-passport-empty">'
+                    '<div class="crm-passport-empty-title">No customer selected</div>'
+                    '<p>Click a customer row to view their details here.</p>'
+                    '</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                with st.container(key="crm_passport"):
+                    _render_customer_detail(store, plan, selected, user)
     # ---- Growth features --------------------------------------------------
     if not can_growth:
         _render_locked(

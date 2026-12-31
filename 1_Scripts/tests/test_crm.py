@@ -453,6 +453,14 @@ def test_crm_ui_customers_page_tiers_and_manual_redeem(tmp_path, monkeypatch):
     download_labels = [b.label for b in at.get("download_button")]
     assert "Download QR SVG" in download_labels
     assert "Download customers CSV" in download_labels
+
+    # Select customer row to show passport (click-to-toggle selection).
+    customer_id = registered["customer"]["id"]
+    at.session_state["crm_passport_customer_id"] = customer_id
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    markdown = "\n".join(m.value for m in at.markdown)
+    assert "Selected customer" in markdown
     assert any(text.label == "Internal notes" for text in at.text_area)
     assert any(button.label == f"Mark {code} redeemed" for button in at.button)
 
@@ -464,6 +472,9 @@ def test_crm_ui_customers_page_tiers_and_manual_redeem(tmp_path, monkeypatch):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert seeded.get_customer(registered["customer"]["id"])["discount_status"] == "redeemed"
+    # Re-select after rerun to confirm redeemed state is shown.
+    at.session_state["crm_passport_customer_id"] = customer_id
+    at.run()
     assert not any(button.label == f"Mark {code} redeemed" for button in at.button)
 
     # A withdrawn-consent customer is omitted from message-template previews.

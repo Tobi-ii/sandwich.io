@@ -284,9 +284,13 @@ def test_crm_ui_template_switching_refresh_passport_and_batch(tmp_path, monkeypa
     assert not at.exception, [e.value for e in at.exception]
 
     # Passport panel sits beside the book and marks the selected customer.
+    customer_id = registered["customer"]["id"]
+    at.session_state["crm_passport_customer_id"] = customer_id
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
     markdown = "\n".join(m.value for m in at.markdown)
     assert "crm-passport-card" in markdown
-    assert "Customer passport" in markdown
+    assert "Selected customer" in markdown
 
     # Template preview changes with the selected template.
     assert any(code in c.value for c in at.code)
