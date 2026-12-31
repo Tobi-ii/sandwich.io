@@ -18,9 +18,9 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
 | Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload CSV or Excel → review → costs → six-tab dashboard with collapsible shared filters (`3_App\app.py`) |
-| Customer CRM layer | Built for the single demo restaurant (`Fraiche`): login-free QR signup at `?join=fraiche`, configurable one-time discount codes, login-protected Customers workspace with Starter/Growth gating and an Enterprise no-send stub (`1_Scripts\crm.py`, `3_App\crm_views.py`) |
-| Automated tests | `python -m pytest -q` → 89 passed (77 existing + 12 CRM tests) |
-| Milestone evidence | `M0`–`M5` and `M8` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\evidence\M5\`; CRM foundation evidence is in `5_Handover\evidence\M8\evidence.md` |
+| Customer CRM layer | Built for the single demo restaurant (`Fraiche`): login-free QR signup at `?join=fraiche`, configurable one-time discount codes, Customers workspace with refresh, side passport detail, Starter/Growth gating, batch outreach (CSV/WhatsApp/mailto fallback; provider-backed send when configured) and tenant-scoped message log (`1_Scripts\\crm.py`, `1_Scripts\\messaging.py`, `3_App\\crm_views.py`) |
+| Automated tests | `python -m pytest -q` ? 96 passed |
+| Milestone evidence | `M0`?`M5`, `M8` and `M9` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1?4.2 and 4.4?4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\\evidence\\M5\\`; CRM foundation evidence is in `5_Handover\\evidence\\M8\\evidence.md`; CRM improvements in `5_Handover\\evidence\\M9\\evidence.md` |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
 
@@ -132,6 +132,7 @@ Sandwich\
 | M6 | Private 2025/2026 rehearsal | No crash, no unexplained warning, 2024 still passes | Blocked |
 | M7 | Owner pilot | 5–6 of the seven pilot KPIs | Not started |
 | M8 | Customer CRM foundation (new layer) | QR capture, discount lifecycle, tier gating, tenant isolation, no analytics regression | Complete; evidence saved |
+| M9 | CRM improvements | Refresh, passport panel, assemble loader, template-preview fix, consented batch outreach/logging | Complete; evidence saved |
 
 Evidence for every gate goes in `5_Handover\evidence\Mx\`. A milestone without evidence is not complete.
 

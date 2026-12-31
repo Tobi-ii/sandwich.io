@@ -8,13 +8,16 @@ flow and the logged-in Customers workspace.
 from __future__ import annotations
 
 import base64
-from datetime import date
+from datetime import date, datetime
 import html
+import os
 
 import pandas as pd
 import streamlit as st
 
 import crm as crm_lib
+from loader import loading
+import messaging as messaging_lib
 from ui_components import kpi_grid, table_card
 
 
@@ -30,6 +33,19 @@ def _show_flash() -> None:
     message = st.session_state.pop("crm_flash", None)
     if message:
         st.success(message)
+
+
+def _load_provider_config() -> dict:
+    try:
+        secrets = st.secrets
+    except Exception:
+        secrets = {}
+    return messaging_lib.load_messaging_config(os.environ, secrets)
+
+
+def _initials(name: str) -> str:
+    parts = [part for part in str(name or "").split() if part]
+    return "".join(part[0] for part in parts[:2]).upper() or "?"
 
 
 def _customer_frame(
@@ -141,9 +157,10 @@ def render_public_join(restaurant: dict, store, logo_html: str) -> None:
             with c1:
                 if st.button("Update my details", key="join_update_confirm", type="primary", width="stretch"):
                     try:
-                        result = store.register_customer(
-                            **pending["fields"], duplicate_action="update"
-                        )
+                        with loading("Updating your details…", mode="assemble"):
+                            result = store.register_customer(
+                                **pending["fields"], duplicate_action="update"
+                            )
                     except crm_lib.CrmValidationError as exc:
                         st.error(str(exc))
                     else:
@@ -179,7 +196,8 @@ def render_public_join(restaurant: dict, store, logo_html: str) -> None:
                 "consent": consent,
             }
             try:
-                result = store.register_customer(**fields, duplicate_action="error")
+                with loading("Saving your signup…", mode="assemble"):
+                    result = store.register_customer(**fields, duplicate_action="error")
             except crm_lib.DuplicateCustomerError as exc:
                 ss["join_pending"] = {
                     "restaurant_id": restaurant_id,
@@ -210,9 +228,7 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
         ("Phone", selected.get("phone") or "—"),
         ("Email", selected.get("email") or "—"),
         ("Birthday", selected.get("birthday") or "—"),
-        ("Marketing consent", "Yes" if selected.get("consent") else "No"),
         ("Joined", selected.get("created_at") or "—"),
-        ("Discount", f"{code} · {status.title()}" if code else "No code"),
     ]
     if code:
         details.append(("Offer", label or "—"))
@@ -230,9 +246,28 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
         f'<div class="crm-detail-row"><span>{_esc(key)}</span><b>{_esc(value)}</b></div>'
         for key, value in details
     )
+    consent_badge = (
+        '<span class="crm-passport-badge ok">Consent on</span>'
+        if selected.get("consent") else
+        '<span class="crm-passport-badge off">No consent</span>'
+    )
+    if code:
+        status_text = status.title() if status else "Issued"
+        status_cls = "used" if status == "redeemed" else "ok"
+        code_badge = f'<span class="crm-passport-badge {status_cls}">{_esc(code)} · {_esc(status_text)}</span>'
+    else:
+        code_badge = '<span class="crm-passport-badge off">No code</span>'
     st.markdown(
-        f'<div class="crm-detail-card"><div class="crm-detail-title">{_esc(selected.get("name"))}</div>'
-        f"{cells}</div>",
+        f'<div class="crm-detail-card crm-passport-card">'
+        f'<div class="crm-passport-top">'
+        f'<div class="crm-passport-avatar">{_esc(_initials(selected.get("name")))}</div>'
+        f'<div class="crm-passport-id">'
+        f'<div class="crm-passport-kicker">Customer passport</div>'
+        f'<div class="crm-detail-title">{_esc(selected.get("name"))}</div>'
+        f'<div class="crm-passport-badges">{consent_badge}{code_badge}</div>'
+        f"</div></div>"
+        f'<div class="crm-passport-rows">{cells}</div>'
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -284,6 +319,204 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
         st.caption("Notes and tags are available on Growth and Pro.")
 
 
+def _render_batch_outreach(store, customers: list[dict], *, restaurant: dict, offer: dict) -> None:
+    st.markdown(
+        '<div class="crm-section-head"><span class="eyebrow-text">Batch</span>'
+        "<h2>Send a batch</h2></div>",
+        unsafe_allow_html=True,
+    )
+    if not customers:
+        st.info("Add at least one customer before sending a batch.")
+        return
+
+    seg_options = crm_lib.segment_options(customers)
+    seg_labels = dict(seg_options)
+    seg_keys = [key for key, _ in seg_options]
+    b1, b2, b3 = st.columns([1.0, 1.15, 0.85], gap="small")
+    with b1:
+        batch_template = st.selectbox(
+            "Batch template",
+            options=list(crm_lib.MESSAGE_TEMPLATES.keys()),
+            format_func=lambda key: crm_lib.MESSAGE_TEMPLATES[key]["label"],
+            key="crm_outreach_template",
+        )
+    with b2:
+        batch_segment = st.selectbox(
+            "Batch segment",
+            options=seg_keys,
+            format_func=lambda key: seg_labels.get(key, key),
+            key="crm_outreach_segment",
+        )
+    with b3:
+        batch_channel = st.selectbox(
+            "Channel",
+            options=list(crm_lib.OUTREACH_CHANNELS.keys()),
+            format_func=lambda key: crm_lib.OUTREACH_CHANNELS[key],
+            key="crm_outreach_channel",
+        )
+
+    channel_label = crm_lib.OUTREACH_CHANNELS[batch_channel]
+    segment_members = crm_lib.segment_customers(
+        customers, batch_segment, today=date.today()
+    )
+    outreach = crm_lib.build_outreach(
+        segment_members,
+        batch_template,
+        restaurant_name=restaurant.get("name") or "our restaurant",
+        offer_label=offer["label"],
+    )
+    recipients = outreach["recipients"]
+    missing = outreach["missing_contact"][batch_channel]
+    bits = [f"<b>{len(recipients)}</b> consented recipient(s) ready"]
+    if outreach["excluded_no_consent"]:
+        bits.append(
+            f"<b>{outreach['excluded_no_consent']}</b> excluded for missing/withdrawn consent"
+        )
+    if missing:
+        bits.append(f"<b>{missing}</b> missing {channel_label.lower()} contact")
+    st.markdown(
+        f'<div class="crm-outreach-summary">{" &middot; ".join(bits)}</div>',
+        unsafe_allow_html=True,
+    )
+
+    if recipients:
+        preview_df = pd.DataFrame([
+            {
+                "Name": row["name"],
+                "Phone": row["phone"],
+                "Email": row["email"],
+                "Discount code": row.get("discount_code") or "—",
+            }
+            for row in recipients[:10]
+        ])
+        table_card(
+            "Batch preview",
+            preview_df,
+            caption=f"Showing {len(preview_df)} of {len(recipients)} recipient(s).",
+        )
+        with st.container(
+            key=f"crm_batch_preview_{batch_template}_{batch_segment}_{batch_channel}"
+        ):
+            st.markdown(
+                f'<div class="crm-mini-label">Message preview — '
+                f'{_esc(outreach["template_label"])}</div>',
+                unsafe_allow_html=True,
+            )
+            st.code(recipients[0]["message"], language=None)
+
+    csv_export = crm_lib.build_outreach_csv(
+        recipients,
+        channel=batch_channel,
+        restaurant_slug=restaurant.get("slug") or restaurant["id"],
+    )
+    st.download_button(
+        "Download outreach CSV",
+        data=csv_export["bytes"],
+        file_name=csv_export["filename"],
+        mime="text/csv",
+        key="crm_outreach_csv",
+        disabled=not recipients,
+    )
+
+    config = _load_provider_config()
+    status = messaging_lib.channel_status(config)[batch_channel]
+    if status["configured"]:
+        st.success(f"{channel_label} sending ready — {status['detail']}")
+    else:
+        st.info(
+            f"{channel_label} sending is not configured yet. {status['detail']} "
+            "You can still use the per-customer links and batch CSV below."
+        )
+
+    if recipients:
+        with st.expander("Open messages one by one (copy fallback)"):
+            for row in recipients[:25]:
+                links = []
+                if row.get("whatsapp_url"):
+                    links.append(f"[WhatsApp]({row['whatsapp_url']})")
+                if row.get("mailto_url"):
+                    links.append(f"[Email]({row['mailto_url']})")
+                st.markdown(
+                    f"**{row['name']}** · {row['phone']} · " + " · ".join(links)
+                )
+            if len(recipients) > 25:
+                st.caption(
+                    f"{len(recipients) - 25} more recipient(s) are in the downloadable CSV."
+                )
+
+    confirmed = st.checkbox(
+        f"I confirm these {len(recipients)} customer(s) consented and I want to send this batch now.",
+        key="crm_outreach_confirm",
+        disabled=not (status["configured"] and recipients),
+    )
+    send_disabled = not (status["configured"] and recipients and confirmed)
+    send_label = f"Send {len(recipients)} via {channel_label}" if recipients else "Send batch"
+    if st.button(
+        send_label,
+        key="crm_outreach_send",
+        type="primary",
+        width="stretch",
+        disabled=send_disabled,
+    ):
+        try:
+            with loading("Bringing your batch together and sending…", mode="assemble"):
+                summary = messaging_lib.send_batch(recipients, config, channel=batch_channel)
+        except messaging_lib.MessagingError as exc:
+            st.error(str(exc))
+        else:
+            log_errors = 0
+            for result in summary["results"]:
+                try:
+                    store.log_message(
+                        result.get("customer_id"),
+                        result.get("channel") or batch_channel,
+                        batch_template,
+                        result.get("recipient") or "",
+                        result.get("status") or "failed",
+                        provider_id=result.get("provider_id") or "",
+                        error=result.get("error") or "",
+                    )
+                except Exception:
+                    log_errors += 1
+            message = (
+                f"Batch finished: {summary['sent']} sent, {summary['failed']} failed, "
+                f"{summary['skipped']} skipped."
+            )
+            if log_errors:
+                message += f" {log_errors} log entry(ies) could not be written."
+            _set_flash(message)
+            st.session_state["_reset_outreach_confirm"] = True
+            st.rerun()
+
+    log_rows = store.list_message_log(limit=20)
+    if log_rows:
+        names = {customer["id"]: customer["name"] for customer in customers}
+        log_df = pd.DataFrame([
+            {
+                "Time": row.get("created_at") or "",
+                "Customer": names.get(row.get("customer_id"), "—"),
+                "Channel": crm_lib.OUTREACH_CHANNELS.get(row.get("channel"), row.get("channel") or ""),
+                "Template": crm_lib.MESSAGE_TEMPLATES.get(
+                    row.get("template_key"), {}
+                ).get("label", row.get("template_key") or ""),
+                "Recipient": row.get("recipient") or "",
+                "Status": (row.get("status") or "").title(),
+                "Detail": row.get("provider_id") or row.get("error") or "",
+            }
+            for row in log_rows
+        ])
+        st.markdown(
+            '<div class="crm-section-head"><span class="eyebrow-text">Audit</span>'
+            "<h2>Recent sends</h2></div>",
+            unsafe_allow_html=True,
+        )
+        table_card(
+            "Message log",
+            log_df,
+            caption="Last 20 attempts for this restaurant. Failed and skipped attempts stay visible.",
+        )
+
+
 def render_customers_page(
     store,
     *,
@@ -294,9 +527,16 @@ def render_customers_page(
 ) -> None:
     """Logged-in Customers workspace with Starter/Growth gating."""
     ss = st.session_state
+    if ss.pop("_reset_outreach_confirm", False):
+        ss.pop("crm_outreach_confirm", None)
     _show_flash()
     offer = store.get_discount_offer()
-    customers = store.list_customers()
+    if not ss.get("crm_loaded_once"):
+        with loading("Bringing your customer book together…", mode="assemble"):
+            customers = store.list_customers()
+        ss["crm_loaded_once"] = True
+    else:
+        customers = store.list_customers()
     tier = crm_lib.plan_tier(plan)
     can_growth = crm_lib.feature_enabled(plan, "birthdays")
 
@@ -307,6 +547,15 @@ def render_customers_page(
         f"{tier.title()} CRM</p></div>",
         unsafe_allow_html=True,
     )
+    refresh_col1, refresh_col2 = st.columns([4.0, 1.2], vertical_alignment="center", gap="small")
+    with refresh_col1:
+        st.caption(
+            f"Loaded at {datetime.now().strftime('%H:%M:%S')}. New QR signups appear after refresh."
+        )
+    with refresh_col2:
+        if st.button("Refresh customers", key="crm_refresh", width="stretch"):
+            ss["crm_flash"] = "Customer book refreshed."
+            st.rerun()
 
     total = len(customers)
     consented = sum(1 for customer in customers if customer.get("consent"))
@@ -419,23 +668,27 @@ def render_customers_page(
                 "customer details and issuing discount codes."
             )
     else:
-        table_card(
-            "Customers",
-            _customer_frame(
-                filtered,
-                include_notes_tags=crm_lib.feature_enabled(plan, "notes_tags"),
-            ),
-            caption=f"{len(filtered)} shown, newest first.",
-        )
-        labels = [f'{customer["name"]} · {customer["phone"]}' for customer in filtered]
-        selected_index = st.selectbox(
-            "View customer",
-            options=list(range(len(filtered))),
-            format_func=lambda index: labels[index],
-            key="crm_selected_customer",
-        )
+        book_col, passport_col = st.columns([1.55, 1.0], gap="medium")
+        with book_col:
+            table_card(
+                "Customers",
+                _customer_frame(
+                    filtered,
+                    include_notes_tags=crm_lib.feature_enabled(plan, "notes_tags"),
+                ),
+                caption=f"{len(filtered)} shown, newest first.",
+            )
+            labels = [f'{customer["name"]} · {customer["phone"]}' for customer in filtered]
+            selected_index = st.selectbox(
+                "View customer",
+                options=list(range(len(filtered))),
+                format_func=lambda index: labels[index],
+                key="crm_selected_customer",
+            )
         selected = filtered[selected_index]
-        _render_customer_detail(store, plan, selected, user)
+        with passport_col:
+            with st.container(key="crm_passport"):
+                _render_customer_detail(store, plan, selected, user)
 
     # ---- Growth features --------------------------------------------------
     if not can_growth:
@@ -565,15 +818,27 @@ def render_customers_page(
                         offer_label=chosen.get("discount_label") or offer["label"],
                         discount_code="" if status == "redeemed" else code,
                     )
-                    st.markdown(
-                        '<div class="crm-mini-label">Message preview (use the copy icon)</div>',
-                        unsafe_allow_html=True,
-                    )
-                    st.code(message, language=None)
+                    template_label = crm_lib.MESSAGE_TEMPLATES[template_key]["label"]
+                    with st.container(
+                        key=(
+                            f"crm_msg_preview_{template_key}_{template_segment}_"
+                            f"{chosen['id']}_{status}"
+                        )
+                    ):
+                        st.markdown(
+                            f'<div class="crm-mini-label">Message preview — '
+                            f"{_esc(template_label)} (use the copy icon)</div>",
+                            unsafe_allow_html=True,
+                        )
+                        st.code(message, language=None)
                     if status == "redeemed":
                         st.caption(
                             "This customer's code is already redeemed, so the message omits the code."
                         )
+
+            _render_batch_outreach(
+                store, customers, restaurant=restaurant, offer=offer
+            )
 
         if crm_lib.feature_enabled(plan, "csv_export"):
             st.markdown(
@@ -600,8 +865,8 @@ def render_customers_page(
     if crm_lib.feature_enabled(plan, "automation"):
         st.markdown(
             '<div class="crm-stub"><div class="crm-locked-title">Enterprise automation — stubbed</div>'
-            "<p>Automated WhatsApp/SMS/email sending, schedules, logs, opt-out handling, "
-            "multi-outlet roles, POS/receipt linkage and advanced rules are not active in "
-            "this build. No messages are sent.</p></div>",
+            "<p>Scheduled campaigns, webhook delivery receipts, multi-outlet roles, "
+            "POS/receipt linkage and advanced rules are not active in this build. "
+            "Batch sends above are manual and user-triggered only.</p></div>",
             unsafe_allow_html=True,
         )

@@ -440,10 +440,11 @@ def render_home():
     st.markdown(
         """
         <div class="home-hero">
-          <div class="hero-pill"><span class="dot"></span>Business Intelligence, Unpacked</div>
+          <div class="hero-pill"><span class="dot"></span>Analytics + Customer CRM</div>
           <h1 class="hero-title">See what's actually <span class="accent">inside</span> your numbers.</h1>
           <p class="hero-sub">Upload your restaurant POS sales, add unit costs, and see exactly where
-          revenue, margin, and operating cost are hiding. Six clear dashboards, built for independent kitchens.</p>
+          revenue, margin, and operating cost are hiding. Then capture customers with a table QR,
+          issue one-time discounts, and bring them back with consented outreach.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -512,8 +513,9 @@ def render_home():
             """
             <div class="section-head">
               <span class="eyebrow-text">What you get</span>
-              <h2>Take your business apart,<br>layer by layer</h2>
-              <p>No SQL, no pivot tables, no guessing. Every number traces back to your own sales export.</p>
+              <h2>Take your business apart,<br>then bring your customers back</h2>
+              <p>No SQL, no pivot tables, no guessing. Every number traces back to your own sales export —
+              and every customer you capture stays yours.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -523,10 +525,12 @@ def render_home():
              "Top-line revenue hides operational drag. Separate revenue by category, dish, daypart, and payment to see what is actually driving the business."),
             ("02", "Profit only when the data earns it",
              "Enter unit costs for each dish and your operating expenses. Gross and net profit stay locked until 95% of revenue is costed."),
-            ("03", "Built for owner-operators",
-             "No SQL or BI skills required. Clean, honest dashboards built for restaurant owners and their bookkeepers."),
+            ("03", "Capture customers at the table",
+             "A table QR opens a login-free signup, issues a one-time discount code, and adds consented customers to your private book."),
+            ("04", "Bring customers back",
+             "Birthdays, segments, message templates and batch outreach with consent built in. Send from Sandwich or export for manual follow-up."),
         ]
-        fcols = st.columns(3, gap="medium")
+        fcols = st.columns(4, gap="medium")
         for i, (col, (num, title, body)) in enumerate(zip(fcols, features), start=1):
             with col:
                 with st.container(key=f"feature_{i}"):
@@ -541,7 +545,7 @@ def render_home():
         with cta1:
             st.markdown(
                 '<p class="cta-band-title">Ready to see your own numbers?</p>'
-                '<p class="cta-band-sub">Create an account, upload a CSV, and keep the dashboard that follows.</p>',
+                '<p class="cta-band-sub">Create an account, upload a CSV, and keep the dashboard that follows — plus your customer book.</p>',
                 unsafe_allow_html=True,
             )
         with cta2:
@@ -555,7 +559,8 @@ def render_pricing():
         <div class="page-head">
           <span class="eyebrow-text">Pricing</span>
           <h1>Simple plans that scale with you</h1>
-          <p>Every plan includes POS CSV upload, the cost book, and all six analytics dashboards.
+          <p>Every plan includes POS CSV upload, the cost book, all six analytics dashboards,
+          and table QR customer signup. Higher tiers add birthdays, segments, batch outreach and export.
           Pick a plan to get started.</p>
         </div>
         """,
@@ -1899,7 +1904,7 @@ def render_workspace():
             <div class="page-head">
               <span class="eyebrow-text">My data</span>
               <h1>Sign in to use your own data</h1>
-              <p>Your upload and analytics workspace is protected by a login.</p>
+              <p>Your uploads, analytics and customer book are protected by a login.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1920,7 +1925,8 @@ def render_workspace():
         st.markdown(
             '<div class="dash-head"><span class="dash-eyebrow">My data</span>'
             '<div class="dash-title">My analytics dashboard</div>'
-            f'<p class="dash-sub">{ss.user} &middot; {ss.plan or "Demo"} plan</p></div>',
+            f'<p class="dash-sub">{ss.user} &middot; {ss.plan or "Demo"} plan &middot; '
+            'Customer CRM lives under Customers</p></div>',
             unsafe_allow_html=True,
         )
     with head2:

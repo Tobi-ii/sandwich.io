@@ -305,6 +305,22 @@ class SqliteStore(Storage):
                     FOREIGN KEY (customer_id) REFERENCES customers(id)
                 );
 
+                CREATE TABLE IF NOT EXISTS message_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    restaurant_id TEXT NOT NULL,
+                    customer_id INTEGER,
+                    channel TEXT NOT NULL,
+                    template_key TEXT NOT NULL,
+                    recipient TEXT NOT NULL,
+                    status TEXT NOT NULL
+                        CHECK (status IN ('sent', 'failed', 'skipped')),
+                    provider_id TEXT,
+                    error TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+                    FOREIGN KEY (customer_id) REFERENCES customers(id)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_menu_costs_restaurant
                     ON menu_costs (restaurant_id);
                 CREATE INDEX IF NOT EXISTS idx_cost_history_item
@@ -317,6 +333,8 @@ class SqliteStore(Storage):
                     ON discount_codes (restaurant_id, customer_id);
                 CREATE INDEX IF NOT EXISTS idx_customer_history_restaurant
                     ON customer_history (restaurant_id, customer_id);
+                CREATE INDEX IF NOT EXISTS idx_message_log_restaurant
+                    ON message_log (restaurant_id, id);
                 """
             )
             # Lightweight migration for databases created before the CRM layer.
@@ -1217,4 +1235,72 @@ class SqliteStore(Storage):
                        WHERE restaurant_id = ? AND customer_id = ? ORDER BY id""",
                     (self.restaurant_id, int(customer_id)),
                 ).fetchall()
+        return [dict(row) for row in rows]
+
+    def log_message(
+        self,
+        customer_id: int | None,
+        channel: str,
+        template_key: str,
+        recipient: str,
+        status: str,
+        *,
+        provider_id: str = "",
+        error: str = "",
+    ) -> dict[str, Any]:
+        channel_text = str(channel or "").strip().lower()
+        if channel_text not in ("whatsapp", "sms", "email"):
+            raise crm_rules.CrmValidationError("channel must be whatsapp, sms or email.")
+        status_text = str(status or "").strip().lower()
+        if status_text not in ("sent", "failed", "skipped"):
+            raise crm_rules.CrmValidationError("status must be sent, failed or skipped.")
+        template_text = str(template_key or "").strip()
+        if template_text not in crm_rules.MESSAGE_TEMPLATES:
+            raise crm_rules.CrmValidationError(
+                f"Unknown message template: {template_text}"
+            )
+        now = _now()
+        with self._connect() as conn:
+            if customer_id is not None:
+                exists = conn.execute(
+                    "SELECT 1 FROM customers WHERE restaurant_id = ? AND id = ?",
+                    (self.restaurant_id, int(customer_id)),
+                ).fetchone()
+                if exists is None:
+                    raise crm_rules.CustomerNotFoundError(
+                        "Customer was not found for this restaurant."
+                    )
+            cursor = conn.execute(
+                """INSERT INTO message_log
+                   (restaurant_id, customer_id, channel, template_key, recipient,
+                    status, provider_id, error, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    self.restaurant_id,
+                    None if customer_id is None else int(customer_id),
+                    channel_text,
+                    template_text,
+                    str(recipient or "")[:320],
+                    status_text,
+                    str(provider_id or "")[:160] or None,
+                    str(error or "")[:500] or None,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM message_log WHERE restaurant_id = ? AND id = ?",
+                (self.restaurant_id, int(cursor.lastrowid)),
+            ).fetchone()
+        return dict(row)
+
+    def list_message_log(self, limit: int = 50) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 500))
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT * FROM message_log
+                   WHERE restaurant_id = ?
+                   ORDER BY id DESC
+                   LIMIT ?""",
+                (self.restaurant_id, safe_limit),
+            ).fetchall()
         return [dict(row) for row in rows]

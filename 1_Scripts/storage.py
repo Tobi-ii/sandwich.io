@@ -171,3 +171,21 @@ class Storage(ABC):
     @abstractmethod
     def customer_history(self, customer_id: int | None = None) -> list[dict[str, Any]]:
         """Return the CRM audit trail for this restaurant."""
+
+    @abstractmethod
+    def log_message(
+        self,
+        customer_id: int | None,
+        channel: str,
+        template_key: str,
+        recipient: str,
+        status: str,
+        *,
+        provider_id: str = "",
+        error: str = "",
+    ) -> dict[str, Any]:
+        """Record an outreach send/failure/skip attempt for this restaurant."""
+
+    @abstractmethod
+    def list_message_log(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Return recent outreach attempts for this restaurant, newest first."""

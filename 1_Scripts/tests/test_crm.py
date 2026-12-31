@@ -494,4 +494,4 @@ def test_crm_ui_customers_page_tiers_and_manual_redeem(tmp_path, monkeypatch):
     assert not at.exception, [e.value for e in at.exception]
     markdown = "\n".join(m.value for m in at.markdown)
     assert "Enterprise automation" in markdown
-    assert "No messages are sent" in markdown
+    assert "Batch sends above are manual" in markdown

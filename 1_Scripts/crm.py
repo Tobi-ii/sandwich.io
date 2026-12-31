@@ -18,7 +18,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Mapping
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 DEFAULT_DISCOUNT_PERCENT = 30.0
 DEFAULT_OFFER_LABEL = "30% off your next meal"
@@ -615,5 +615,148 @@ def export_customers_csv(
         "bytes": buffer.getvalue().encode("utf-8-sig"),
         "exported": len(consented),
         "excluded": len(people) - len(consented),
+        "filename": filename,
+    }
+
+
+# ---- Batch outreach ------------------------------------------------------
+
+OUTREACH_CHANNELS: dict[str, str] = {
+    "whatsapp": "WhatsApp",
+    "sms": "SMS",
+    "email": "Email",
+}
+
+OUTREACH_CSV_COLUMNS: tuple[str, ...] = (
+    "customer_id",
+    "name",
+    "phone",
+    "email",
+    "channel",
+    "subject",
+    "message",
+    "whatsapp_url",
+    "mailto_url",
+)
+
+
+def message_subject(template_key: str, restaurant_name: str) -> str:
+    """Return a short email subject for a message template."""
+    if template_key not in MESSAGE_TEMPLATES:
+        raise CrmValidationError(f"Unknown message template: {template_key}")
+    restaurant = str(restaurant_name or "our restaurant").strip() or "our restaurant"
+    subjects = {
+        "welcome": f"Welcome to {restaurant}",
+        "birthday": f"Happy birthday from {restaurant}",
+        "win_back": f"We miss you at {restaurant}",
+    }
+    return subjects.get(template_key, f"Message from {restaurant}")
+
+
+def whatsapp_chat_url(phone: str, message: str) -> str:
+    """Return a wa.me click-to-chat URL for a normalised phone number."""
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if not digits:
+        return ""
+    return f"https://wa.me/{digits}?text={quote(str(message or ''), safe='')}"
+
+
+def mailto_url(email: str, subject: str, body: str) -> str:
+    """Return a mailto: URL pre-filled with subject and body."""
+    address = str(email or "").strip()
+    if not address:
+        return ""
+    query = urlencode({"subject": str(subject or ""), "body": str(body or "")}, quote_via=quote)
+    return f"mailto:{quote(address, safe='@._+-')}?{query}"
+
+
+def build_outreach(
+    customers: Iterable[Mapping[str, Any]],
+    template_key: str,
+    *,
+    restaurant_name: str,
+    offer_label: str = DEFAULT_OFFER_LABEL,
+) -> dict[str, Any]:
+    """Build consent-filtered personalised outreach recipients.
+
+    Every caller gets the same deterministic rules: customers without consent
+    are counted and excluded; redeemed codes are omitted from messages. The
+    ``missing_contact`` counts are per channel and shown to the owner before
+    any send is attempted.
+    """
+    if template_key not in MESSAGE_TEMPLATES:
+        raise CrmValidationError(f"Unknown message template: {template_key}")
+    people = [dict(customer) for customer in customers]
+    consented = [customer for customer in people if bool(customer.get("consent"))]
+    recipients: list[dict[str, Any]] = []
+    for customer in consented:
+        code = customer.get("discount_code") or ""
+        status = customer.get("discount_status") or ""
+        subject = message_subject(template_key, restaurant_name)
+        message = render_message(
+            template_key,
+            restaurant_name=restaurant_name,
+            customer_name=customer.get("name") or "there",
+            offer_label=customer.get("discount_label") or offer_label,
+            discount_code="" if status == "redeemed" else code,
+        )
+        phone = customer.get("phone") or ""
+        email = customer.get("email") or ""
+        recipients.append({
+            "customer_id": customer.get("id"),
+            "name": customer.get("name") or "",
+            "phone": phone,
+            "email": email,
+            "consent": True,
+            "discount_code": code,
+            "discount_status": status,
+            "subject": subject,
+            "message": message,
+            "whatsapp_url": whatsapp_chat_url(phone, message),
+            "mailto_url": mailto_url(email, subject, message),
+        })
+    missing_contact = {
+        "whatsapp": sum(1 for row in recipients if not row["phone"]),
+        "sms": sum(1 for row in recipients if not row["phone"]),
+        "email": sum(1 for row in recipients if not row["email"]),
+    }
+    return {
+        "recipients": recipients,
+        "eligible": len(people),
+        "consented": len(consented),
+        "excluded_no_consent": len(people) - len(consented),
+        "missing_contact": missing_contact,
+        "template_key": template_key,
+        "template_label": MESSAGE_TEMPLATES[template_key]["label"],
+    }
+
+
+def build_outreach_csv(
+    recipients: Iterable[Mapping[str, Any]],
+    *,
+    channel: str = "whatsapp",
+    restaurant_slug: str = "customers",
+) -> dict[str, Any]:
+    """Return a UTF-8 BOM batch CSV for manual/fallback sending."""
+    rows = [dict(recipient) for recipient in recipients]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=list(OUTREACH_CSV_COLUMNS), extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({
+            "customer_id": row.get("customer_id", ""),
+            "name": row.get("name", ""),
+            "phone": row.get("phone", ""),
+            "email": row.get("email", ""),
+            "channel": channel,
+            "subject": row.get("subject", ""),
+            "message": row.get("message", ""),
+            "whatsapp_url": row.get("whatsapp_url", ""),
+            "mailto_url": row.get("mailto_url", ""),
+        })
+    filename = f"sandwich_{slugify(restaurant_slug)}_{slugify(channel)}_outreach.csv"
+    return {
+        "bytes": buffer.getvalue().encode("utf-8-sig"),
+        "rows": len(rows),
         "filename": filename,
     }

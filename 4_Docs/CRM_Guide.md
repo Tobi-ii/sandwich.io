@@ -63,13 +63,14 @@ allows. Existing plan names map to CRM tiers:
 | Growth (alias Pro) | Growth | Starter plus upcoming birthdays (30 days), segments/groups, copyable message templates, consented CSV export, notes/tags |
 | Enterprise (alias Executive) | Enterprise | Growth plus automation, multi-outlet/team roles, POS/receipt linkage and advanced rules |
 
-Unknown or missing plans map safely to **Starter**. In this build the
-Enterprise extras are **stubbed only**: the Customers page shows a notice
-that no messages are sent. Live WhatsApp/SMS/email sending, scheduling/logs,
-multi-outlet roles and POS/receipt linkage are future work.
+Unknown or missing plans map safely to **Starter**. The Enterprise-only
+automation extras (schedules, delivery webhooks, multi-outlet roles,
+POS/receipt linkage, advanced rules) remain **stubbed** in this build.
 
 ## 4. Growth tools
 
+- **Refresh:** use **Refresh customers** on the Customers page to pull in new
+  QR signups without a full browser refresh.
 - **Upcoming birthdays:** customers whose next birthday is within 30 days,
   with days away and contact details. 29 February falls back to 28 February
   in common years.
@@ -80,18 +81,43 @@ multi-outlet roles and POS/receipt linkage are future work.
   personalised with customer name, restaurant and offer. Templates only list
   consented customers; redeemed codes are omitted from generated messages.
   Copy the message with the code block's copy icon and send it manually.
+- **Batch outreach:** pick a template, segment and channel (WhatsApp, SMS or
+  Email). Sandwich previews the consent-filtered recipients, excludes
+  missing/withdrawn consent, offers a batch CSV, and provides per-customer
+  WhatsApp/mailto fallbacks.
+  - **Direct send (when configured):** tick the consent confirmation and click
+    **Send batch**. Sandwich sends only the consented batch and logs every
+    sent/failed/skipped attempt in the local message log.
+  - **Not configured:** no messages are sent; the page shows setup guidance and
+    keeps CSV/click-to-chat/mailto fallbacks.
 - **Consented CSV:** download a CSV of consented customers. The caption states
   how many were exported and how many were excluded for missing/withdrawn
   consent.
 - **Notes & tags:** internal notes and comma-separated tags per customer,
   saved to the customer record and audit history.
 
-## 5. Data handling
+## 5. Provider configuration (optional, for direct send)
+
+Configure credentials outside the repository (environment variables or
+Streamlit secrets). Never commit secrets.
+
+- **Email (SMTP):** `SANDWICH_SMTP_HOST`, `SANDWICH_SMTP_PORT` (default 587),
+  `SANDWICH_SMTP_USER`, `SANDWICH_SMTP_PASSWORD`, `SANDWICH_SMTP_FROM`,
+  optional `SANDWICH_SMTP_STARTTLS` / `SANDWICH_SMTP_SSL`.
+- **WhatsApp/SMS (Twilio):** `SANDWICH_TWILIO_ACCOUNT_SID`,
+  `SANDWICH_TWILIO_AUTH_TOKEN`, `SANDWICH_TWILIO_WHATSAPP_FROM` (e.g.
+  `whatsapp:+...` or `+...`), `SANDWICH_TWILIO_SMS_FROM`.
+
+Equivalent Streamlit secrets are supported as flat keys or `[smtp]` / `[twilio]`
+tables.
+
+## 6. Data handling
 
 - Customer data lives in the local SQLite database (`2_Data\sandwich.db`),
   which is git-ignored. Never commit the database, real customer data or
   screenshots showing customer details.
 - The CRM tables are created automatically on startup; existing databases gain
   the `restaurant.slug` column and CRM tables via a safe migration.
-- No customer data is sent to any external service and no messages are sent
-  automatically.
+- No customer data is sent to any external service automatically. Direct batch
+  sending only happens when a provider is configured and the signed-in user
+  confirms the batch; attempts are recorded in `message_log`.

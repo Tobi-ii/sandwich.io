@@ -125,11 +125,20 @@ LOADER_SVG = """
 """
 
 
-def loader_html(label: str = "Loading…", variant: str = "inline") -> str:
-    """Return loader markup for Streamlit's ``st.markdown``."""
+def loader_html(
+    label: str = "Loading…",
+    variant: str = "inline",
+    mode: str = "split",
+) -> str:
+    """Return loader markup for Streamlit's ``st.markdown``.
+
+    ``mode="split"`` is the analytics story (take the burger apart).
+    ``mode="assemble"`` is the CRM story (bring the ingredients together).
+    """
     safe_label = html.escape(str(label))
+    safe_mode = "assemble" if str(mode).strip().lower() == "assemble" else "split"
     card = (
-        '<div class="sandwich-loader" role="status" aria-live="polite">'
+        f'<div class="sandwich-loader ldr-mode-{safe_mode}" role="status" aria-live="polite">'
         '<div class="loader-art" aria-hidden="true">'
         f"{LOADER_SVG}"
         "</div>"
@@ -143,10 +152,10 @@ def loader_html(label: str = "Loading…", variant: str = "inline") -> str:
 
 
 @contextmanager
-def loading(label: str = "Loading…") -> Iterator[None]:
+def loading(label: str = "Loading…", mode: str = "split") -> Iterator[None]:
     """Show an inline loader while a blocking Streamlit operation runs."""
     slot = st.empty()
-    slot.markdown(loader_html(label), unsafe_allow_html=True)
+    slot.markdown(loader_html(label, mode=mode), unsafe_allow_html=True)
     started = time.monotonic()
     try:
         yield
