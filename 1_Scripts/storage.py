@@ -157,6 +157,22 @@ class Storage(ABC):
         """Return the restaurant's configurable one-time discount offer."""
 
     @abstractmethod
+    def get_message_sender_settings(self) -> dict[str, str]:
+        """Return per-restaurant sender identity settings for outreach."""
+
+    @abstractmethod
+    def set_message_sender_settings(
+        self,
+        *,
+        sender_name: str = "",
+        email_from: str = "",
+        reply_to: str = "",
+        sms_from: str = "",
+        whatsapp_from: str = "",
+    ) -> dict[str, str]:
+        """Persist per-restaurant sender identity settings for outreach."""
+
+    @abstractmethod
     def set_discount_offer(self, percent: float, label: str | None = None) -> dict[str, Any]:
         """Configure the one-time offer used by future registrations."""
 

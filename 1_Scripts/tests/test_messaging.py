@@ -44,6 +44,39 @@ def _seed(store):
 
 # ---- Config -------------------------------------------------------------
 
+def test_apply_sender_overrides_preserves_platform_credentials():
+    base = MSG.load_messaging_config(
+        {
+            "SANDWICH_SMTP_HOST": "smtp.example.com",
+            "SANDWICH_SMTP_USER": "u",
+            "SANDWICH_SMTP_PASSWORD": "p",
+            "SANDWICH_SMTP_FROM": "default@example.com",
+            "SANDWICH_TWILIO_ACCOUNT_SID": "AC123",
+            "SANDWICH_TWILIO_AUTH_TOKEN": "tok",
+            "SANDWICH_TWILIO_WHATSAPP_FROM": "+15550002",
+        },
+        {},
+    )
+    merged = MSG.apply_sender_overrides(base, {
+        "sender_name": "Fraiche",
+        "email_from": "Fraiche <hello@fraiche.com>",
+        "reply_to": "hello@fraiche.com",
+        "whatsapp_from": "whatsapp:+2348000000000",
+    })
+    assert merged["smtp"]["host"] == "smtp.example.com"
+    assert merged["smtp"]["user"] == "u"
+    assert merged["smtp"]["password"] == "p"
+    assert merged["smtp"]["from"] == "Fraiche <hello@fraiche.com>"
+    assert merged["smtp"]["reply_to"] == "hello@fraiche.com"
+    assert merged["twilio"]["account_sid"] == "AC123"
+    assert merged["twilio"]["auth_token"] == "tok"
+    assert merged["twilio"]["whatsapp_from"] == "whatsapp:+2348000000000"
+    status = MSG.channel_status(merged)
+    assert status["email"]["configured"]
+    assert status["whatsapp"]["configured"]
+    assert "Fraiche <hello@fraiche.com>" in status["email"]["detail"]
+
+
 def test_messaging_config_from_env_and_nested_secrets():
     env = {
         "SANDWICH_SMTP_HOST": "smtp.example.com",
@@ -211,6 +244,25 @@ def test_twilio_whatsapp_and_sms_payloads_and_errors():
 
 
 # ---- Message log --------------------------------------------------------
+
+def test_sender_settings_are_tenant_scoped(tmp_path):
+    db = str(tmp_path / "sender.db")
+    a = _store(tmp_path, "sender_a.db")
+    b = SqliteStore(db, "rest_b", "Other", "other")
+    a2 = SqliteStore(db, "rest_a", "Fraiche", "fraiche")
+    saved = a2.set_message_sender_settings(
+        sender_name="Fraiche",
+        email_from="Fraiche <hello@fraiche.com>",
+        reply_to="hello@fraiche.com",
+        whatsapp_from="whatsapp:+2348000000000",
+    )
+    assert saved["email_from"] == "Fraiche <hello@fraiche.com>"
+    assert a2.get_message_sender_settings()["whatsapp_from"] == "whatsapp:+2348000000000"
+    assert b.get_message_sender_settings()["email_from"] == ""
+    # Clearing works
+    a2.set_message_sender_settings(email_from="")
+    assert a2.get_message_sender_settings()["email_from"] == ""
+
 
 def test_message_log_is_persistent_tenant_scoped_and_validated(tmp_path):
     db = str(tmp_path / "log.db")

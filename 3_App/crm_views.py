@@ -35,12 +35,13 @@ def _show_flash() -> None:
         st.success(message)
 
 
-def _load_provider_config() -> dict:
+def _load_provider_config(sender_settings: dict | None = None) -> dict:
     try:
         secrets = st.secrets
     except Exception:
         secrets = {}
-    return messaging_lib.load_messaging_config(os.environ, secrets)
+    base = messaging_lib.load_messaging_config(os.environ, secrets)
+    return messaging_lib.apply_sender_overrides(base, sender_settings or {})
 
 
 def _initials(name: str) -> str:
@@ -418,7 +419,63 @@ def _render_batch_outreach(store, customers: list[dict], *, restaurant: dict, of
         disabled=not recipients,
     )
 
-    config = _load_provider_config()
+    sender_settings = store.get_message_sender_settings()
+    with st.expander("Sender identity (per restaurant)", expanded=False):
+        st.caption(
+            "Use the restaurant's official sender details. Platform credentials "
+            "(SMTP host/login or Twilio account SID/token) stay in deployment secrets."
+        )
+        with st.form("crm_sender_identity_form"):
+            s1, s2 = st.columns(2, gap="small")
+            with s1:
+                sender_name = st.text_input(
+                    "Sender name",
+                    value=sender_settings.get("sender_name") or restaurant.get("name") or "",
+                    key="crm_sender_name",
+                )
+                email_from = st.text_input(
+                    "Email from",
+                    value=sender_settings.get("email_from") or "",
+                    key="crm_email_from",
+                    placeholder="Fraiche <hello@fraiche.com>",
+                )
+                reply_to = st.text_input(
+                    "Reply-to email (optional)",
+                    value=sender_settings.get("reply_to") or "",
+                    key="crm_reply_to",
+                    placeholder="hello@fraiche.com",
+                )
+            with s2:
+                whatsapp_from = st.text_input(
+                    "WhatsApp sender number",
+                    value=sender_settings.get("whatsapp_from") or "",
+                    key="crm_whatsapp_from",
+                    placeholder="whatsapp:+234...",
+                )
+                sms_from = st.text_input(
+                    "SMS sender number (optional)",
+                    value=sender_settings.get("sms_from") or "",
+                    key="crm_sms_from",
+                    placeholder="+234...",
+                )
+            save_sender = st.form_submit_button("Save sender identity")
+        if save_sender:
+            saved = store.set_message_sender_settings(
+                sender_name=sender_name,
+                email_from=email_from,
+                reply_to=reply_to,
+                sms_from=sms_from,
+                whatsapp_from=whatsapp_from,
+            )
+            sender_settings = saved
+            _set_flash("Sender identity saved for this restaurant.")
+            st.rerun()
+        st.caption(
+            "For a demo: set Email from to the restaurant's official email and "
+            "WhatsApp sender to the restaurant's approved WhatsApp/Twilio number."
+        )
+
+    config = _load_provider_config(sender_settings)
     status = messaging_lib.channel_status(config)[batch_channel]
     if status["configured"]:
         st.success(f"{channel_label} sending ready — {status['detail']}")

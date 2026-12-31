@@ -157,6 +157,44 @@ def load_messaging_config(
     }
 
 
+def apply_sender_overrides(
+    config: Mapping[str, Any] | None,
+    sender: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Apply per-restaurant sender identity over platform provider config.
+
+    Provider credentials (SMTP host/user/password, Twilio SID/token) stay
+    platform-level. Sender identity (from/reply-to/WhatsApp/SMS number) can be
+    set per restaurant so each restaurant messages from its own official details.
+    """
+    cfg = {
+        "smtp": dict((config or {}).get("smtp") or {}),
+        "twilio": dict((config or {}).get("twilio") or {}),
+    }
+    sender = sender or {}
+    sender_name = str(sender.get("sender_name") or "").strip()
+    email_from = str(sender.get("email_from") or "").strip()
+    reply_to = str(sender.get("reply_to") or "").strip()
+    sms_from = str(sender.get("sms_from") or "").strip()
+    whatsapp_from = str(sender.get("whatsapp_from") or "").strip()
+
+    if email_from:
+        cfg["smtp"]["from"] = email_from
+    elif sender_name and cfg["smtp"].get("from") and "@" in str(cfg["smtp"]["from"]):
+        # Keep configured address but present as restaurant name.
+        addr = str(cfg["smtp"]["from"]).strip()
+        if "<" not in addr:
+            cfg["smtp"]["from"] = f"{sender_name} <{addr}>"
+    if reply_to:
+        cfg["smtp"]["reply_to"] = reply_to
+    if sms_from:
+        cfg["twilio"]["sms_from"] = sms_from
+    if whatsapp_from:
+        cfg["twilio"]["whatsapp_from"] = whatsapp_from
+    cfg["smtp"]["sender_name"] = sender_name
+    return cfg
+
+
 def channel_status(config: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Return configured/label/detail for each outreach channel."""
     cfg = config or {}
@@ -176,27 +214,27 @@ def channel_status(config: Mapping[str, Any] | None) -> dict[str, dict[str, Any]
             "label": "Email",
             "configured": email_ok,
             "detail": (
-                f"SMTP ready ({smtp.get('host')})"
+                f"SMTP ready ({smtp.get('host')}) as {smtp.get('from')}"
                 if email_ok else
-                "Set SANDWICH_SMTP_HOST/FROM (and login details) to send email."
+                "Set SANDWICH_SMTP_HOST and a sender/from address to send email."
             ),
         },
         "whatsapp": {
             "label": "WhatsApp",
             "configured": wa_ok,
             "detail": (
-                "Twilio WhatsApp sender ready"
+                f"Twilio WhatsApp sender ready ({twilio.get('whatsapp_from')})"
                 if wa_ok else
-                "Set SANDWICH_TWILIO_ACCOUNT_SID/AUTH_TOKEN/WHATSAPP_FROM to send WhatsApp."
+                "Set Twilio SID/token and a WhatsApp sender number for this restaurant."
             ),
         },
         "sms": {
             "label": "SMS",
             "configured": sms_ok,
             "detail": (
-                "Twilio SMS sender ready"
+                f"Twilio SMS sender ready ({twilio.get('sms_from')})"
                 if sms_ok else
-                "Set SANDWICH_TWILIO_ACCOUNT_SID/AUTH_TOKEN/SMS_FROM to send SMS."
+                "Set Twilio SID/token and an SMS sender number for this restaurant."
             ),
         },
     }
@@ -287,6 +325,9 @@ def send_email_batch(
         message["From"] = str(smtp_conf["from"])
         message["To"] = email
         message["Subject"] = str(row.get("subject") or "Message from Sandwich")
+        reply_to = str(smtp_conf.get("reply_to") or "").strip()
+        if reply_to:
+            message["Reply-To"] = reply_to
         message.set_content(str(row.get("message") or ""))
         try:
             provider_id = sender(message, smtp_conf) or "smtp"

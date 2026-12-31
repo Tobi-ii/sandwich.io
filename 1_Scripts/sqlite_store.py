@@ -1141,6 +1141,47 @@ class SqliteStore(Storage):
         with self._connect() as conn:
             return self._offer_from_conn(conn)
 
+    def get_message_sender_settings(self) -> dict[str, str]:
+        with self._connect() as conn:
+            def get(key: str) -> str:
+                row = conn.execute(
+                    "SELECT value FROM settings WHERE restaurant_id = ? AND key = ?",
+                    (self.restaurant_id, key),
+                ).fetchone()
+                return str(row["value"] or "") if row else ""
+            return {
+                "sender_name": get("crm_sender_name"),
+                "email_from": get("crm_email_from"),
+                "reply_to": get("crm_reply_to"),
+                "sms_from": get("crm_sms_from"),
+                "whatsapp_from": get("crm_whatsapp_from"),
+            }
+
+    def set_message_sender_settings(
+        self,
+        *,
+        sender_name: str = "",
+        email_from: str = "",
+        reply_to: str = "",
+        sms_from: str = "",
+        whatsapp_from: str = "",
+    ) -> dict[str, str]:
+        values = {
+            "crm_sender_name": str(sender_name or "").strip()[:200],
+            "crm_email_from": str(email_from or "").strip()[:200],
+            "crm_reply_to": str(reply_to or "").strip()[:200],
+            "crm_sms_from": str(sms_from or "").strip()[:100],
+            "crm_whatsapp_from": str(whatsapp_from or "").strip()[:100],
+        }
+        with self._connect() as conn:
+            for key, value in values.items():
+                conn.execute(
+                    """INSERT INTO settings (restaurant_id, key, value) VALUES (?, ?, ?)
+                       ON CONFLICT(restaurant_id, key) DO UPDATE SET value = excluded.value""",
+                    (self.restaurant_id, key, value),
+                )
+        return self.get_message_sender_settings()
+
     def set_discount_offer(self, percent: float, label: str | None = None) -> dict[str, Any]:
         offer = crm_rules.validate_offer(percent, label)
         with self._connect() as conn:
