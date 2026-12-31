@@ -18,8 +18,9 @@ This repository is the Phase 0 validation build: a Streamlit app that turns a re
 | Golden baseline fixture | In `0_Inputs\golden_2024.json` |
 | Measure specification | In `0_Inputs\All_39_Measures_Reference.dax` |
 | Phase 0 app | Built — public Home, Analytics preview and Pricing; demo sign-in/sign-up/checkout; upload CSV or Excel → review → costs → six-tab dashboard with collapsible shared filters (`3_App\app.py`) |
-| Automated tests | `python -m pytest -q` → 77 passed |
-| Milestone evidence | `M0`–`M5` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\evidence\M5\` |
+| Customer CRM layer | Built for the single demo restaurant (`Fraiche`): login-free QR signup at `?join=fraiche`, configurable one-time discount codes, login-protected Customers workspace with Starter/Growth gating and an Enterprise no-send stub (`1_Scripts\crm.py`, `3_App\crm_views.py`) |
+| Automated tests | `python -m pytest -q` → 89 passed (77 existing + 12 CRM tests) |
+| Milestone evidence | `M0`–`M5` and `M8` folders exist; **M0, M1, M2, M3 and M5 are complete**; M4 has automated/browser evidence for 4.1–4.2 and 4.4–4.8 with **4.3 manual tester sign-off pending**; M5 evidence is saved in `5_Handover\evidence\M5\`; CRM foundation evidence is in `5_Handover\evidence\M8\evidence.md` |
 | Client 2025/2026 data | Private; not in this repo; do not inspect without explicit instruction |
 | Owner pilot | Not started; blocked until M6 passes |
 
@@ -37,10 +38,11 @@ Demo login for the local build: **`Frainche`** / **`resturanttest`**.
 | M3 — Costs/expenses/gate | Complete | Evidence saved in `5_Handover\evidence\M3\evidence.md`; SQLite persistence + edit history, cost book search/sort/bulk paste, expense entry with spread + daily preview, gate boundaries, coverage realism (top 30 = 55.19%, top 71 = 80.33%), negative-margin confirmation and discount honesty all verified |
 | M4 — Six pages/filters | Implemented; 4.3 manual pending | Evidence saved in `5_Handover\evidence\M4\evidence.md` (`browser_layout.txt`, `performance.txt`); 30/30 filter propagation, 6/6 pages, no internal scrollbars at 1280x720/1440x900, empty states, warm performance, cross-page consistency and colour discipline verified; **4.3 requires 3 non-technical testers to answer each page's question unaided (>= 2/3 per page)** |
 | M5 — Reporting/export | Complete | Evidence saved in `5_Handover\evidence\M5\evidence.md` (`export.txt`, `performance.txt`); six-page PDF in PRD page order with active filters/timestamp, KPI parity with screen, filtered sales CSV and ranked-menu CSV with deterministic names, ≤15 s / ≤10 MB, and failure-safe export panel verified |
-| M6 — Private rehearsal | Blocked | Needs explicit user approval and the private 2025/2026 files |
-| M7 — Owner pilot | Not started | Runs only after M6 passes |
+| M6 – Private rehearsal | Blocked | Needs explicit user approval and the private 2025/2026 files |
+| M7 – Owner pilot | Not started | Runs only after M6 passes |
+| M8 – Customer CRM foundation | Complete (approved new layer) | QR capture, discount lifecycle, Customer workspace, Starter/Growth gating, Enterprise no-send stub and tenant-scoped tables; evidence in `5_Handover\evidence\M8\evidence.md` |
 
-**Next up, in order:** M4 4.3 manual question test sign-off → M6 (with approval) → M7.
+**Next up, in order:** M4 4.3 manual question test sign-off → M6 (with approval) → M7. Future CRM work (live messaging automation, multi-outlet accounts/roles, POS/receipt linkage) remains deferred.
 
 ---
 
@@ -95,21 +97,23 @@ Sandwich\
 │  ├─ upload_checks.py     upload summary and data checks
 │  ├─ costs.py             cost book, coverage, gate, negative-margin helpers
 │  ├─ expenses.py          daily expense allocation (day/month/quarter/year)
-│  ├─ storage.py           storage contract (Supabase-ready boundary)
-│  ├─ sqlite_store.py      local SQLite adapter + edit history
+│  ├─ storage.py           storage contract (analytics + tenant-scoped CRM)
+│  ├─ sqlite_store.py      local SQLite adapter, CRM tables + audit history
+│  ├─ crm.py               CRM validation, gating, templates, CSV, QR
 │  ├─ metrics.py           the 39 measures and chart helpers
 │  ├─ filters.py          shared filter context/application and Net Profit blocking
 │  ├─ dashboard.py        pure data builders for the six dashboard pages
 │  ├─ demo_data.py         deterministic synthetic demo dataset
-│  └─ tests\               test_metrics.py, test_metrics_gate.py, test_m1_ingest.py, test_raw_export.py, test_m3.py, test_m4.py, fixtures\ (8 bad CSVs + synthetic raw CSV and .xlsx export)
+│  └─ tests\               test_metrics.py, test_metrics_gate.py, test_m1_ingest.py, test_raw_export.py, test_m3.py, test_m4.py, test_crm.py, fixtures\ (8 bad CSVs + synthetic raw CSV and .xlsx export)
 ├─ 2_Data\                 SQLite DB and uploads (git-ignored)
 ├─ 3_App\                  Streamlit application
-│  ├─ app.py               site shell, auth/checkout, upload flow, six-tab dashboard
+│  ├─ app.py               site shell, auth/checkout, upload flow, six-tab dashboard, join route
+│  ├─ crm_views.py         Customers workspace + login-free QR signup rendering
 │  ├─ loader.py            reusable SVG/CSS sandwich loader
 │  ├─ shared.py            sidebar filters and filter context
 │  ├─ theme.py             design tokens and CSS
 │  └─ ui_components.py     KPI cards, gate panel, charts, tables
-├─ 4_Docs\                 export guide, user docs
+├─ 4_Docs\                 export guide, CRM guide, user docs
 └─ 5_Handover\             evidence, screenshots, pilot notes
 ```
 
@@ -127,6 +131,7 @@ Sandwich\
 | M5 | PDF + CSV export | Values match the screen | Complete; evidence saved |
 | M6 | Private 2025/2026 rehearsal | No crash, no unexplained warning, 2024 still passes | Blocked |
 | M7 | Owner pilot | 5–6 of the seven pilot KPIs | Not started |
+| M8 | Customer CRM foundation (new layer) | QR capture, discount lifecycle, tier gating, tenant isolation, no analytics regression | Complete; evidence saved |
 
 Evidence for every gate goes in `5_Handover\evidence\Mx\`. A milestone without evidence is not complete.
 
@@ -214,4 +219,5 @@ Before calling any task finished:
 - `SANDWICH_PRODUCT_ROADMAP.md` — longer-term modules (CRM, marketing, groups) beyond Phase 0
 - `SANDWICH_UI_UX.md` — interface specification and design rules
 - `4_Docs\How_to_Export_Guide.md` — the owner-facing export instructions (draft)
+- `4_Docs\CRM_Guide.md` — QR customer signup, discount codes, consent and plan tier guide
 - `5_Handover\README.md` — what the pilot package will contain

@@ -17,12 +17,46 @@ from typing import Any, Iterable, Iterator
 
 import pandas as pd
 
+import crm as crm_rules
 from expenses import _spread_mode
 from storage import DEFAULT_RESTAURANT_ID, DEFAULT_RESTAURANT_NAME, Storage
 
 EXPENSE_COLUMNS: list[str] = [
     "id", "date", "category", "detail", "amount", "spread", "note",
 ]
+
+_CUSTOMER_SELECT = """
+    SELECT c.*,
+           d.id AS discount_id,
+           d.code AS discount_code,
+           d.offer_label AS discount_label,
+           d.discount_percent AS discount_percent,
+           d.status AS discount_status,
+           d.issued_at AS discount_issued_at,
+           d.redeemed_at AS discount_redeemed_at,
+           d.redeemed_by AS discount_redeemed_by
+    FROM customers c
+    LEFT JOIN discount_codes d
+      ON d.id = (
+          SELECT dc.id
+          FROM discount_codes dc
+          WHERE dc.restaurant_id = c.restaurant_id
+            AND dc.customer_id = c.id
+          ORDER BY dc.id DESC
+          LIMIT 1
+      )
+"""
+
+
+def _customer_dict(row: sqlite3.Row) -> dict[str, Any]:
+    data = dict(row)
+    data["consent"] = bool(data.get("consent"))
+    data["tags"] = crm_rules.tags_from_json(data.get("tags"))
+    return data
+
+
+def _discount_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return dict(row)
 
 
 def _now() -> str:
@@ -79,6 +113,7 @@ class SqliteStore(Storage):
         db_path: str,
         restaurant_id: str = DEFAULT_RESTAURANT_ID,
         restaurant_name: str = DEFAULT_RESTAURANT_NAME,
+        restaurant_slug: str | None = None,
     ) -> None:
         self.db_path = os.path.abspath(db_path)
         self.restaurant_id = restaurant_id
@@ -86,10 +121,19 @@ class SqliteStore(Storage):
         if parent:
             os.makedirs(parent, exist_ok=True)
         self._init_schema()
+        slug = crm_rules.slugify(restaurant_slug or restaurant_name)
         with self._connect() as conn:
             conn.execute(
-                "INSERT OR IGNORE INTO restaurant (id, name, created_at) VALUES (?, ?, ?)",
-                (restaurant_id, restaurant_name, _now()),
+                """INSERT INTO restaurant (id, name, created_at, slug)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET
+                       name = excluded.name,
+                       slug = CASE
+                           WHEN ? IS NOT NULL THEN excluded.slug
+                           WHEN restaurant.slug IS NULL OR restaurant.slug = '' THEN excluded.slug
+                           ELSE restaurant.slug
+                       END""",
+                (restaurant_id, restaurant_name, _now(), slug, restaurant_slug),
             )
 
     # ---- Connection / schema -------------------------------------------------
@@ -115,7 +159,8 @@ class SqliteStore(Storage):
                 CREATE TABLE IF NOT EXISTS restaurant (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    slug TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS uploads (
@@ -213,13 +258,75 @@ class SqliteStore(Storage):
                     PRIMARY KEY (restaurant_id, key)
                 );
 
+                CREATE TABLE IF NOT EXISTS customers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    restaurant_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    phone_normalized TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    birthday TEXT,
+                    consent INTEGER NOT NULL DEFAULT 1,
+                    consent_at TEXT,
+                    notes TEXT NOT NULL DEFAULT '',
+                    tags TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (restaurant_id, phone_normalized),
+                    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id)
+                );
+
+                CREATE TABLE IF NOT EXISTS discount_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    restaurant_id TEXT NOT NULL,
+                    customer_id INTEGER NOT NULL,
+                    code TEXT NOT NULL,
+                    offer_label TEXT NOT NULL,
+                    discount_percent REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'issued'
+                        CHECK (status IN ('issued', 'redeemed', 'void')),
+                    issued_at TEXT NOT NULL,
+                    redeemed_at TEXT,
+                    redeemed_by TEXT,
+                    UNIQUE (restaurant_id, code),
+                    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+                    FOREIGN KEY (customer_id) REFERENCES customers(id)
+                );
+
+                CREATE TABLE IF NOT EXISTS customer_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    restaurant_id TEXT NOT NULL,
+                    customer_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    old_value TEXT,
+                    new_value TEXT,
+                    changed_at TEXT NOT NULL,
+                    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+                    FOREIGN KEY (customer_id) REFERENCES customers(id)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_menu_costs_restaurant
                     ON menu_costs (restaurant_id);
                 CREATE INDEX IF NOT EXISTS idx_cost_history_item
                     ON cost_history (restaurant_id, item_name);
                 CREATE INDEX IF NOT EXISTS idx_expenses_restaurant
                     ON expenses (restaurant_id);
+                CREATE INDEX IF NOT EXISTS idx_customers_restaurant
+                    ON customers (restaurant_id);
+                CREATE INDEX IF NOT EXISTS idx_discount_codes_restaurant
+                    ON discount_codes (restaurant_id, customer_id);
+                CREATE INDEX IF NOT EXISTS idx_customer_history_restaurant
+                    ON customer_history (restaurant_id, customer_id);
                 """
+            )
+            # Lightweight migration for databases created before the CRM layer.
+            restaurant_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(restaurant)").fetchall()
+            }
+            if "slug" not in restaurant_cols:
+                conn.execute("ALTER TABLE restaurant ADD COLUMN slug TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_restaurant_slug ON restaurant (slug)"
             )
 
     # ---- Cost book -----------------------------------------------------------
@@ -691,3 +798,423 @@ class SqliteStore(Storage):
                 (self.restaurant_id, key),
             ).fetchone()
         return None if row is None else row["value"]
+
+    # ---- Customer CRM --------------------------------------------------------
+
+    def get_restaurant(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, name, slug FROM restaurant WHERE id = ?",
+                (self.restaurant_id,),
+            ).fetchone()
+        if row is None:
+            return {"id": self.restaurant_id, "name": "", "slug": crm_rules.slugify(self.restaurant_id)}
+        return dict(row)
+
+    def get_restaurant_by_slug(self, slug: str) -> dict[str, Any] | None:
+        wanted = crm_rules.slugify(slug)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, name, slug FROM restaurant WHERE lower(slug) = lower(?)",
+                (wanted,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def _record_customer_history(
+        self,
+        conn: sqlite3.Connection,
+        customer_id: int,
+        action: str,
+        old_value: Any,
+        new_value: Any,
+        changed_at: str | None = None,
+    ) -> None:
+        conn.execute(
+            """INSERT INTO customer_history
+               (restaurant_id, customer_id, action, old_value, new_value, changed_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (
+                self.restaurant_id,
+                int(customer_id),
+                action,
+                None if old_value is None else json.dumps(old_value, ensure_ascii=False, default=str),
+                None if new_value is None else json.dumps(new_value, ensure_ascii=False, default=str),
+                changed_at or _now(),
+            ),
+        )
+
+    def _offer_from_conn(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        rows = conn.execute(
+            """SELECT key, value FROM settings
+               WHERE restaurant_id = ? AND key IN ('crm_discount_percent', 'crm_offer_label')""",
+            (self.restaurant_id,),
+        ).fetchall()
+        stored = {row["key"]: row["value"] for row in rows}
+        percent = stored.get("crm_discount_percent")
+        label = stored.get("crm_offer_label")
+        try:
+            return crm_rules.validate_offer(
+                crm_rules.DEFAULT_DISCOUNT_PERCENT if percent is None else percent,
+                crm_rules.DEFAULT_OFFER_LABEL if label is None else label,
+            )
+        except crm_rules.CrmValidationError:
+            return crm_rules.validate_offer(
+                crm_rules.DEFAULT_DISCOUNT_PERCENT, crm_rules.DEFAULT_OFFER_LABEL
+            )
+
+    def _fetch_customer_conn(
+        self, conn: sqlite3.Connection, customer_id: int
+    ) -> dict[str, Any] | None:
+        row = conn.execute(
+            _CUSTOMER_SELECT + " WHERE c.restaurant_id = ? AND c.id = ?",
+            (self.restaurant_id, int(customer_id)),
+        ).fetchone()
+        return None if row is None else _customer_dict(row)
+
+    def _fetch_discount_by_id_conn(
+        self, conn: sqlite3.Connection, discount_id: int | None
+    ) -> dict[str, Any] | None:
+        if discount_id is None:
+            return None
+        row = conn.execute(
+            "SELECT * FROM discount_codes WHERE restaurant_id = ? AND id = ?",
+            (self.restaurant_id, int(discount_id)),
+        ).fetchone()
+        return None if row is None else _discount_dict(row)
+
+    def _generate_unique_code_conn(self, conn: sqlite3.Connection) -> str:
+        restaurant = conn.execute(
+            "SELECT slug FROM restaurant WHERE id = ?", (self.restaurant_id,)
+        ).fetchone()
+        slug = (restaurant["slug"] if restaurant is not None else "") or self.restaurant_id
+        for _ in range(25):
+            code = crm_rules.generate_discount_code(slug or "")
+            exists = conn.execute(
+                "SELECT 1 FROM discount_codes WHERE restaurant_id = ? AND code = ?",
+                (self.restaurant_id, code),
+            ).fetchone()
+            if exists is None:
+                return code
+        raise RuntimeError("Could not generate a unique discount code; please try again.")
+
+    def list_customers(
+        self,
+        search: str = "",
+        tag: str | None = None,
+        consent_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                _CUSTOMER_SELECT
+                + " WHERE c.restaurant_id = ? ORDER BY c.id DESC",
+                (self.restaurant_id,),
+            ).fetchall()
+        customers = [_customer_dict(row) for row in rows]
+        if consent_only:
+            customers = [row for row in customers if bool(row.get("consent"))]
+        if tag:
+            wanted = str(tag).strip().casefold()
+            customers = [
+                row for row in customers
+                if any(t.casefold() == wanted for t in row.get("tags", []))
+            ]
+        query = str(search or "").strip().casefold()
+        if query:
+            def matches(row: dict[str, Any]) -> bool:
+                haystack = " ".join(str(row.get(key) or "") for key in (
+                    "name", "phone", "phone_normalized", "email", "birthday",
+                    "discount_code", "notes",
+                ))
+                haystack += " " + " ".join(row.get("tags", []))
+                return query in haystack.casefold()
+            customers = [row for row in customers if matches(row)]
+        return customers
+
+    def get_customer(self, customer_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            return self._fetch_customer_conn(conn, int(customer_id))
+
+    def register_customer(
+        self,
+        *,
+        name: str,
+        phone: str,
+        email: str,
+        birthday: str | date | None = None,
+        consent: bool = True,
+        duplicate_action: str = "error",
+        today: date | None = None,
+    ) -> dict[str, Any]:
+        fields = crm_rules.validate_customer_fields(
+            {
+                "name": name,
+                "phone": phone,
+                "email": email,
+                "birthday": birthday,
+                "consent": consent,
+            },
+            today=today,
+        )
+        action = str(duplicate_action or "error").strip().lower()
+        if action not in ("error", "update"):
+            raise crm_rules.CrmValidationError(
+                "duplicate_action must be 'error' or 'update'."
+            )
+        now = _now()
+        with self._connect() as conn:
+            existing_row = conn.execute(
+                _CUSTOMER_SELECT
+                + " WHERE c.restaurant_id = ? AND c.phone_normalized = ?",
+                (self.restaurant_id, fields["phone_normalized"]),
+            ).fetchone()
+            if existing_row is not None:
+                existing = _customer_dict(existing_row)
+                if action == "error":
+                    raise crm_rules.DuplicateCustomerError(existing)
+                changes: dict[str, dict[str, Any]] = {}
+                for key in ("name", "phone", "email", "birthday", "consent"):
+                    if existing.get(key) != fields.get(key):
+                        changes[key] = {"old": existing.get(key), "new": fields.get(key)}
+                if changes:
+                    consent_at = existing.get("consent_at")
+                    if fields["consent"] and not existing.get("consent"):
+                        consent_at = now
+                    elif not fields["consent"]:
+                        consent_at = None
+                    conn.execute(
+                        """UPDATE customers
+                           SET name = ?, phone = ?, email = ?, birthday = ?,
+                               consent = ?, consent_at = ?, updated_at = ?
+                           WHERE restaurant_id = ? AND id = ?""",
+                        (
+                            fields["name"], fields["phone"], fields["email"],
+                            fields["birthday"], int(fields["consent"]), consent_at,
+                            now, self.restaurant_id, existing["id"],
+                        ),
+                    )
+                    self._record_customer_history(
+                        conn, existing["id"], "update", existing,
+                        {**existing, **fields}, now,
+                    )
+                customer = self._fetch_customer_conn(conn, existing["id"])
+                discount = self._fetch_discount_by_id_conn(conn, existing.get("discount_id"))
+                return {
+                    "customer": customer,
+                    "discount": discount,
+                    "created": False,
+                    "updated": bool(changes),
+                    "changed_fields": sorted(changes),
+                }
+
+            cursor = conn.execute(
+                """INSERT INTO customers
+                   (restaurant_id, name, phone, phone_normalized, email, birthday,
+                    consent, consent_at, notes, tags, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '[]', ?, ?)""",
+                (
+                    self.restaurant_id, fields["name"], fields["phone"],
+                    fields["phone_normalized"], fields["email"], fields["birthday"],
+                    int(fields["consent"]), now if fields["consent"] else None,
+                    now, now,
+                ),
+            )
+            customer_id = int(cursor.lastrowid)
+            self._record_customer_history(
+                conn, customer_id, "create", None,
+                {k: fields[k] for k in ("name", "phone", "email", "birthday", "consent")},
+                now,
+            )
+            offer = self._offer_from_conn(conn)
+            code = self._generate_unique_code_conn(conn)
+            discount_cursor = conn.execute(
+                """INSERT INTO discount_codes
+                   (restaurant_id, customer_id, code, offer_label,
+                    discount_percent, status, issued_at)
+                   VALUES (?, ?, ?, ?, ?, 'issued', ?)""",
+                (
+                    self.restaurant_id, customer_id, code, offer["label"],
+                    float(offer["percent"]), now,
+                ),
+            )
+            discount_id = int(discount_cursor.lastrowid)
+            self._record_customer_history(
+                conn, customer_id, "discount_issued", None,
+                {
+                    "code": code,
+                    "offer_label": offer["label"],
+                    "discount_percent": float(offer["percent"]),
+                },
+                now,
+            )
+            customer = self._fetch_customer_conn(conn, customer_id)
+            discount = self._fetch_discount_by_id_conn(conn, discount_id)
+            return {
+                "customer": customer,
+                "discount": discount,
+                "created": True,
+                "updated": False,
+                "changed_fields": [],
+            }
+
+    def update_customer_notes_tags(
+        self,
+        customer_id: int,
+        *,
+        notes: str | None = None,
+        tags: Iterable[str] | str | None = None,
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._connect() as conn:
+            current = self._fetch_customer_conn(conn, int(customer_id))
+            if current is None:
+                raise crm_rules.CustomerNotFoundError(
+                    "Customer was not found for this restaurant."
+                )
+            new_notes = (
+                (current.get("notes") or "")
+                if notes is None
+                else crm_rules.normalize_notes(notes)
+            )
+            new_tags = (
+                (current.get("tags") or [])
+                if tags is None
+                else crm_rules.normalize_tags(tags)
+            )
+            old_value = {"notes": current.get("notes") or "", "tags": current.get("tags") or []}
+            new_value = {"notes": new_notes, "tags": new_tags}
+            if old_value != new_value:
+                conn.execute(
+                    """UPDATE customers
+                       SET notes = ?, tags = ?, updated_at = ?
+                       WHERE restaurant_id = ? AND id = ?""",
+                    (new_notes, crm_rules.tags_to_json(new_tags), now,
+                     self.restaurant_id, int(customer_id)),
+                )
+                self._record_customer_history(
+                    conn, int(customer_id), "notes_tags", old_value, new_value, now
+                )
+            return self._fetch_customer_conn(conn, int(customer_id))
+
+    def set_customer_consent(self, customer_id: int, consent: bool) -> dict[str, Any]:
+        wanted = bool(consent)
+        now = _now()
+        with self._connect() as conn:
+            current = self._fetch_customer_conn(conn, int(customer_id))
+            if current is None:
+                raise crm_rules.CustomerNotFoundError(
+                    "Customer was not found for this restaurant."
+                )
+            if bool(current.get("consent")) != wanted:
+                consent_at = now if wanted else None
+                conn.execute(
+                    """UPDATE customers
+                       SET consent = ?, consent_at = ?, updated_at = ?
+                       WHERE restaurant_id = ? AND id = ?""",
+                    (int(wanted), consent_at, now, self.restaurant_id, int(customer_id)),
+                )
+                self._record_customer_history(
+                    conn, int(customer_id), "consent",
+                    {"consent": bool(current.get("consent"))},
+                    {"consent": wanted}, now,
+                )
+            return self._fetch_customer_conn(conn, int(customer_id))
+
+    def get_discount_offer(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            return self._offer_from_conn(conn)
+
+    def set_discount_offer(self, percent: float, label: str | None = None) -> dict[str, Any]:
+        offer = crm_rules.validate_offer(percent, label)
+        with self._connect() as conn:
+            for key, value in (
+                ("crm_discount_percent", f"{offer['percent']:g}"),
+                ("crm_offer_label", offer["label"]),
+            ):
+                conn.execute(
+                    """INSERT INTO settings (restaurant_id, key, value) VALUES (?, ?, ?)
+                       ON CONFLICT(restaurant_id, key) DO UPDATE SET value = excluded.value""",
+                    (self.restaurant_id, key, value),
+                )
+        return offer
+
+    def list_discount_codes(self, customer_id: int | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if customer_id is None:
+                rows = conn.execute(
+                    "SELECT * FROM discount_codes WHERE restaurant_id = ? ORDER BY id DESC",
+                    (self.restaurant_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT * FROM discount_codes
+                       WHERE restaurant_id = ? AND customer_id = ? ORDER BY id DESC""",
+                    (self.restaurant_id, int(customer_id)),
+                ).fetchall()
+        return [_discount_dict(row) for row in rows]
+
+    def redeem_discount(self, code: str, redeemed_by: str = "") -> dict[str, Any]:
+        wanted = str(code or "").strip().upper()
+        if not wanted:
+            raise crm_rules.DiscountNotFoundError("Enter a discount code to redeem.")
+        now = _now()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM discount_codes WHERE restaurant_id = ? AND code = ?",
+                (self.restaurant_id, wanted),
+            ).fetchone()
+            if row is None:
+                raise crm_rules.DiscountNotFoundError(
+                    "Discount code was not found for this restaurant."
+                )
+            if row["status"] == "redeemed":
+                raise crm_rules.DiscountStateError(
+                    f"Discount code {wanted} was already redeemed at {row['redeemed_at']}.",
+                    status="redeemed",
+                )
+            if row["status"] != "issued":
+                raise crm_rules.DiscountStateError(
+                    f"Discount code {wanted} is {row['status']} and cannot be redeemed.",
+                    status=str(row["status"]),
+                )
+            actor = " ".join(str(redeemed_by or "").strip().split())[:80] or None
+            cursor = conn.execute(
+                """UPDATE discount_codes
+                   SET status = 'redeemed', redeemed_at = ?, redeemed_by = ?
+                   WHERE restaurant_id = ? AND id = ? AND status = 'issued'""",
+                (now, actor, self.restaurant_id, int(row["id"])),
+            )
+            if cursor.rowcount != 1:
+                raise crm_rules.DiscountStateError(
+                    f"Discount code {wanted} could not be redeemed because its state changed.",
+                    status="conflict",
+                )
+            self._record_customer_history(
+                conn, int(row["customer_id"]), "discount_redeemed",
+                {"code": wanted, "status": "issued"},
+                {"code": wanted, "status": "redeemed", "redeemed_at": now, "redeemed_by": actor},
+                now,
+            )
+            updated = conn.execute(
+                "SELECT * FROM discount_codes WHERE restaurant_id = ? AND id = ?",
+                (self.restaurant_id, int(row["id"])),
+            ).fetchone()
+            return _discount_dict(updated)
+
+    def customer_history(self, customer_id: int | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if customer_id is None:
+                rows = conn.execute(
+                    """SELECT id, restaurant_id, customer_id, action, old_value,
+                              new_value, changed_at
+                       FROM customer_history WHERE restaurant_id = ? ORDER BY id""",
+                    (self.restaurant_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT id, restaurant_id, customer_id, action, old_value,
+                              new_value, changed_at
+                       FROM customer_history
+                       WHERE restaurant_id = ? AND customer_id = ? ORDER BY id""",
+                    (self.restaurant_id, int(customer_id)),
+                ).fetchall()
+        return [dict(row) for row in rows]

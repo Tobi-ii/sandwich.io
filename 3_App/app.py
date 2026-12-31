@@ -50,6 +50,7 @@ from upload_checks import analyse_bytes, add_blocking_checks
 from theme import CSS, COLORS
 from demo_data import build_demo_data
 from sqlite_store import SqliteStore
+from crm_views import render_customers_page, render_public_join
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
@@ -98,11 +99,49 @@ if not ss.intro_loader_seen:
 SOURCE_SYSTEMS = {"QuickBooks POS": "quickbooks"}
 CATEGORIES = ["Salaries & Wages", "Rent & Property", "Utilities", "Fuel", "Miscellaneous"]
 DB_PATH = os.environ.get("SANDWICH_DB") or os.path.join(ROOT, "2_Data", "sandwich.db")
+APP_RESTAURANT_ID = "rest_001"
+APP_RESTAURANT_NAME = "Fraiche"
+APP_RESTAURANT_SLUG = "fraiche"
+DEFAULT_PUBLIC_BASE_URL = "https://sandwich-io.streamlit.app"
 
 
-def get_store():
-    """Open the local persistence adapter (SQLite in Phase 0)."""
-    return SqliteStore(DB_PATH)
+def get_store(restaurant=None):
+    """Open the local persistence adapter scoped to one restaurant."""
+    if restaurant:
+        return SqliteStore(
+            DB_PATH,
+            restaurant_id=restaurant["id"],
+            restaurant_name=restaurant.get("name") or APP_RESTAURANT_NAME,
+            restaurant_slug=restaurant.get("slug") or APP_RESTAURANT_SLUG,
+        )
+    return SqliteStore(
+        DB_PATH,
+        restaurant_id=APP_RESTAURANT_ID,
+        restaurant_name=APP_RESTAURANT_NAME,
+        restaurant_slug=APP_RESTAURANT_SLUG,
+    )
+
+
+def public_base_url():
+    """Return the base URL used to build the table QR link."""
+    env = os.environ.get("SANDWICH_PUBLIC_URL")
+    if not env:
+        try:
+            env = st.secrets.get("public_url")
+        except Exception:
+            env = None
+    if not env:
+        try:
+            headers = st.context.headers
+            host = headers.get("Host") or headers.get("host")
+            if host:
+                proto = headers.get("X-Forwarded-Proto") or (
+                    "https" if str(host).endswith(".streamlit.app") else "http"
+                )
+                env = f"{proto}://{host}"
+        except Exception:
+            env = None
+    return str(env or DEFAULT_PUBLIC_BASE_URL).rstrip("/")
 
 
 def _expense_records(expenses_df):
@@ -152,17 +191,27 @@ PLANS = {
     "Starter": {
         "price": 25000,
         "blurb": "For one outlet getting started.",
-        "features": ["1 outlet", "Upload POS CSV", "All six dashboards", "Cost book & expenses"],
+        "features": [
+            "1 outlet", "Upload POS CSV", "All six dashboards",
+            "Cost book & expenses", "QR customer signup & discount codes",
+        ],
     },
     "Growth": {
         "price": 60000,
         "blurb": "For growing restaurants that track profit.",
-        "features": ["Up to 3 outlets", "Unlimited uploads", "All six dashboards", "Cost book & P&L", "Download filtered CSV"],
+        "features": [
+            "Up to 3 outlets", "Unlimited uploads", "All six dashboards",
+            "Cost book & P&L", "Download filtered CSV",
+            "CRM birthdays, segments, templates & CSV export",
+        ],
     },
     "Pro": {
         "price": 120000,
         "blurb": "For multi-location operators.",
-        "features": ["Unlimited outlets", "Priority support", "Everything in Growth", "Monthly review pack"],
+        "features": [
+            "Unlimited outlets", "Priority support", "Everything in Growth",
+            "Monthly review pack",
+        ],
     },
 }
 
@@ -268,26 +317,35 @@ def page_style(kind="app"):
 
 def top_nav():
     with st.container(key="site_header"):
-        cols = st.columns([2.15, 0.9, 1.05, 0.95, 1.0, 1.35], vertical_alignment="center", gap="small")
+        if ss.get("authed", False):
+            cols = st.columns([2.0, 0.8, 0.95, 0.85, 0.98, 0.98, 1.15],
+                              vertical_alignment="center", gap="small")
+            nav_pages = ((1, "Home"), (2, "Analytics"), (3, "Pricing"), (4, "Customers"))
+            workspace_col, action_col = 5, 6
+        else:
+            cols = st.columns([2.15, 0.9, 1.05, 0.95, 1.0, 1.35],
+                              vertical_alignment="center", gap="small")
+            nav_pages = ((1, "Home"), (2, "Analytics"), (3, "Pricing"))
+            workspace_col, action_col = 4, 5
         with cols[0]:
             st.markdown(logo_html(), unsafe_allow_html=True)
-        for idx, page_name in ((1, "Home"), (2, "Analytics"), (3, "Pricing")):
+        for idx, page_name in nav_pages:
             with cols[idx]:
                 active = ss.page == page_name
                 key = f"navactive_{page_name}" if active else f"nav_{page_name}"
                 if st.button(page_name, key=key, width="stretch"):
                     navigate(page_name)
         if ss.get("authed", False):
-            with cols[4]:
+            with cols[workspace_col]:
                 active = ss.page == "Workspace"
                 key = "navactive_Workspace" if active else "nav_Workspace"
                 if st.button("My Data", key=key, width="stretch"):
                     navigate("Workspace")
-            with cols[5]:
+            with cols[action_col]:
                 if st.button("Sign out", key="nav_signout", width="stretch"):
                     sign_out()
         else:
-            with cols[5]:
+            with cols[action_col]:
                 if st.button("Get started", key="nav_launch", width="stretch"):
                     ss.account_mode = "Create account"
                     ss.checkout = False
@@ -1903,30 +1961,90 @@ def render_workspace():
     render_dashboard(ss.uploaded_df, ss.uploaded_ex, demo=False)
 
 
+def render_public_join_route(slug):
+    default_store = get_store()
+    restaurant = default_store.get_restaurant_by_slug(slug)
+    if restaurant is None:
+        st.markdown(
+            """
+            <div class="join-head" style="margin-top:3rem">
+              <span class="eyebrow-text">Table signup</span>
+              <h1>This signup link is not active</h1>
+              <p>Ask the restaurant for a fresh QR code or signup link.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
+    store = default_store if restaurant["id"] == APP_RESTAURANT_ID else get_store(restaurant)
+    render_public_join(restaurant, store, logo_html())
+
+
+def render_customers():
+    if not ss.get("authed", False):
+        st.markdown(
+            """
+            <div class="page-head">
+              <span class="eyebrow-text">Customers</span>
+              <h1>Sign in to open the customer book</h1>
+              <p>Customer records are private to the restaurant and protected by a login.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        c1, c2, c3 = st.columns([1.6, 1.0, 1.6])
+        with c2:
+            if st.button("Sign in", key="crm_signin", width="stretch"):
+                ss.account_mode = "Sign in"
+                navigate("Account")
+        return
+    store = get_store()
+    render_customers_page(
+        store,
+        plan=ss.get("plan"),
+        user=ss.get("user") or "",
+        restaurant=store.get_restaurant(),
+        public_base_url=public_base_url(),
+    )
+
+
 # ---- App shell ----
-page = ss.get("page", "Home")
+join_slug = st.query_params.get("join")
+if isinstance(join_slug, (list, tuple)):
+    join_slug = join_slug[0] if join_slug else None
 
-if page in ("Home", "Pricing", "Account"):
+if join_slug:
     page_style("public")
-elif page in ("Analytics", "Workspace"):
-    page_style("app")
-
-top_nav()
-
-if page == "Home":
-    render_home()
-elif page == "Pricing":
-    render_pricing()
-elif page == "Analytics":
-    render_public_analytics()
-elif page == "Account":
-    render_account()
-elif page == "Workspace":
-    render_workspace()
+    render_public_join_route(str(join_slug))
 else:
-    ss.page = "Home"
-    st.rerun()
+    page = ss.get("page", "Home")
 
-show_footer = page in ("Home", "Pricing", "Account", "Analytics") or (page == "Workspace" and ss.get("begun", False))
-if show_footer:
-    site_footer()
+    if page in ("Home", "Pricing", "Account"):
+        page_style("public")
+    elif page in ("Analytics", "Workspace", "Customers"):
+        page_style("app")
+
+    top_nav()
+
+    if page == "Home":
+        render_home()
+    elif page == "Pricing":
+        render_pricing()
+    elif page == "Analytics":
+        render_public_analytics()
+    elif page == "Account":
+        render_account()
+    elif page == "Workspace":
+        render_workspace()
+    elif page == "Customers":
+        render_customers()
+    else:
+        ss.page = "Home"
+        st.rerun()
+
+    show_footer = (
+        page in ("Home", "Pricing", "Account", "Analytics", "Customers")
+        or (page == "Workspace" and ss.get("begun", False))
+    )
+    if show_footer:
+        site_footer()

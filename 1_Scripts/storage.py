@@ -100,3 +100,74 @@ class Storage(ABC):
         period_end: date | pd.Timestamp | str | None,
     ) -> int:
         """Store upload metadata, marking an earlier active same-period upload superseded."""
+
+    # ---- Customer CRM (new product layer; every row scoped by restaurant_id) ----
+
+    @abstractmethod
+    def get_restaurant(self) -> dict[str, Any]:
+        """Return the current restaurant profile (id, name, slug)."""
+
+    @abstractmethod
+    def get_restaurant_by_slug(self, slug: str) -> dict[str, Any] | None:
+        """Return a restaurant profile matching a public QR slug, if any."""
+
+    @abstractmethod
+    def list_customers(
+        self,
+        search: str = "",
+        tag: str | None = None,
+        consent_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return this restaurant's customers with their latest discount code."""
+
+    @abstractmethod
+    def get_customer(self, customer_id: int) -> dict[str, Any] | None:
+        """Return one customer scoped to this restaurant, or None."""
+
+    @abstractmethod
+    def register_customer(
+        self,
+        *,
+        name: str,
+        phone: str,
+        email: str,
+        birthday: str | date | None = None,
+        consent: bool = True,
+        duplicate_action: str = "error",
+        today: date | None = None,
+    ) -> dict[str, Any]:
+        """Create a customer + one-time discount, or explicitly update a duplicate."""
+
+    @abstractmethod
+    def update_customer_notes_tags(
+        self,
+        customer_id: int,
+        *,
+        notes: str | None = None,
+        tags: Iterable[str] | str | None = None,
+    ) -> dict[str, Any]:
+        """Update internal notes/tags and append an edit-history row."""
+
+    @abstractmethod
+    def set_customer_consent(self, customer_id: int, consent: bool) -> dict[str, Any]:
+        """Record marketing consent or withdrawal and append audit history."""
+
+    @abstractmethod
+    def get_discount_offer(self) -> dict[str, Any]:
+        """Return the restaurant's configurable one-time discount offer."""
+
+    @abstractmethod
+    def set_discount_offer(self, percent: float, label: str | None = None) -> dict[str, Any]:
+        """Configure the one-time offer used by future registrations."""
+
+    @abstractmethod
+    def list_discount_codes(self, customer_id: int | None = None) -> list[dict[str, Any]]:
+        """Return issued/redeemed discount codes for this restaurant."""
+
+    @abstractmethod
+    def redeem_discount(self, code: str, redeemed_by: str = "") -> dict[str, Any]:
+        """Mark an issued discount code redeemed exactly once."""
+
+    @abstractmethod
+    def customer_history(self, customer_id: int | None = None) -> list[dict[str, Any]]:
+        """Return the CRM audit trail for this restaurant."""

@@ -112,9 +112,10 @@ Sandwich's defensible differences:
 | Insights | Deterministic observations only (no AI) |
 | Export | Six-page PDF; filtered table to CSV |
 | Persistence | Local SQLite database; one restaurant profile |
-| Docs | This PRD, export guide, handover notes |
+| Customer CRM (new product layer) | Public QR customer signup, configurable one-time discount codes, customer list/search/view, manual redemption, plan-gated birthdays/segments/message templates/CSV export/notes/tags, tenant-scoped data model. See §6.4 and §11.7. |
+| Docs | This PRD, export guide, CRM guide, handover notes |
 
-### 6.2 Explicitly out of scope — Phase 0
+### 6.2 Explicitly out of scope - Phase 0
 
 - React / Next.js frontend
 - Multi-tenant accounts, real authentication, billing (the Phase 0 site shell is demo-only)
@@ -123,11 +124,27 @@ Sandwich's defensible differences:
 - AI chat or AI-generated commentary
 - Mobile layouts (desktop-first at 1280 px and above)
 - Email scheduling, alerts, benchmarking against other restaurants
+- Live WhatsApp/SMS/email sending and POS customer linkage (CRM automation is a no-send Enterprise stub)
 - Currency other than ₦
 
 ### 6.3 Later, only after a successful pilot
 
 Multi-restaurant tenancy, subscriptions, additional POS adapters, automated refresh, AI explanation layer, comparative benchmarks, mobile.
+
+### 6.4 Customer CRM - approved new product layer (current single-demo build)
+
+The CRM layer is implemented once as a tenant-ready foundation outside the original Phase 0 analytics scope. It does not change any of the 39 analytics measures, the 95% cost gate, upload handling or dashboard behaviour.
+
+**Current scope and tenant boundary**
+- The current build is single-restaurant (`rest_001`, slug `fraiche`, demo login `Frainche` / `resturanttest`); customer records are scoped by `restaurant_id` from day one so future restaurants cannot see each other's customers.
+- The public signup route is `?join=<restaurant_slug>` and needs no admin login. The customer submits name, phone, email, optional birthday and marketing consent, then sees a one-time discount code on screen. Customers never see the CRM list.
+- Duplicate phone numbers (normalised for comparison) are never silently merged or overwritten. The public flow stops and requires an explicit confirmation before updating the existing profile; an update keeps the original discount code and records audit history.
+- **Plan gating** is implemented once in `1_Scripts\crm.py`; `3_App` only renders allowed features:
+  - **Starter / Basic:** QR signup, configurable one-time discount code issue/store, customer list (name, phone, email, birthday, consent), basic search/view, manual redemption mark.
+  - **Growth / Pro:** all Starter features plus upcoming birthdays, deterministic segments/groups, copyable message templates, consented-only CSV export with explicit exclusion count, internal notes/tags.
+  - **Enterprise / Executive:** all Growth features plus automated WhatsApp/SMS/email sending, schedules, logs, opt-out handling, multi-outlet/team roles, POS/receipt linkage (favourite meal/spend insights) and advanced rules. Automation is **hidden/stubbed** in this build: no messages are sent; the schema and feature map leave hooks for a later phase.
+- Default offer is one-time **30% off your next meal**, configurable per restaurant; existing issued codes retain the offer snapshot they were issued with.
+- Consent is required to join and for marketing/export. Customers who withdraw consent remain in the restaurant's record (consent field shows status) but are excluded from CSV export and marketing templates; exclusions are counted, never silently dropped.
 
 ---
 
@@ -574,6 +591,20 @@ Consequences to preserve:
 7. Net profit is blank under category/dish/payment/daypart filters.
 8. Totals must equal the sum of their parts within ₦1, or the discrepancy is explained.
 
+### 11.7 CRM data model (new product layer)
+
+Every CRM row carries `restaurant_id`, and every query/write in the SQLite adapter is scoped to the active restaurant.
+
+| Table | Key fields | Rules |
+|---|---|---|
+| `restaurant` | `id`, `name`, `created_at`, `slug` | Existing table extended with public QR reference `slug`; unique index. |
+| `customers` | `id`, `restaurant_id`, `name`, `phone`, `phone_normalized`, `email`, `birthday`, `consent`, `consent_at`, `notes`, `tags` (JSON), `created_at`, `updated_at` | Unique `(restaurant_id, phone_normalized)`; birthday optional `YYYY-MM-DD`; tags normalised/deduplicated; updates are explicit and audited. |
+| `discount_codes` | `id`, `restaurant_id`, `customer_id`, `code`, `offer_label`, `discount_percent`, `status` (`issued` / `redeemed` / `void`), `issued_at`, `redeemed_at`, `redeemed_by` | Unique `(restaurant_id, code)`; one-time manual redemption; offer snapshot stored per code. |
+| `customer_history` | `id`, `restaurant_id`, `customer_id`, `action`, `old_value`, `new_value`, `changed_at` | Append-only audit trail for create, explicit update, notes/tags, consent and discount events. |
+| `settings` (existing) | `restaurant_id`, `key`, `value` | CRM keys `crm_discount_percent`, `crm_offer_label`. |
+
+Phone normalisation is rule-based (`1_Scripts\crm.py`): Nigerian local numbers map to `+234...`; explicit international numbers keep their `+` country code. The normalised value is used for duplicate detection and display.
+
 ---
 
 ## 12. Gating logic
@@ -649,10 +680,13 @@ Sandwich\
 │   ├── metrics.py       39 measures as pure functions
 │   ├── expenses.py      allocation algorithm
 │   ├── costs.py         cost-book operations and coverage
+│   ├── crm.py           CRM validation, gating, templates, CSV, QR rules
+│   ├── sqlite_store.py  persistent analytics + tenant-scoped CRM tables
 │   └── tests\           pytest suite + parity fixture
 ├── 2_Data\              local database and uploads (git-ignored)
 ├── 3_App\               Streamlit pages and components
-│   ├── app.py           entry point
+│   ├── app.py           entry point, routing, public QR join route
+│   ├── crm_views.py     Customers workspace + public signup rendering
 │   ├── pages\           six pages
 │   └── components\      KPI cards, filters, gate banner
 ├── 4_Docs\              export guide and user documentation
@@ -680,7 +714,9 @@ Python calculates once per filter change; the UI never recomputes business rules
 
 - `metrics.py` knows nothing about Streamlit or SQLite. It takes DataFrames and returns numbers.
 - `expenses.py` knows nothing about charts. It returns a daily ledger.
-- `3_App` orchestrates; it contains no business formulas.
+- `crm.py` owns all CRM validation, phone normalisation, plan gating, birthday/segment rules, message templates, CSV export and QR encoding. It imports no Streamlit or SQLite.
+- `sqlite_store.py` is the only CRM persistence boundary; every CRM query/write filters by `restaurant_id`.
+- `3_App` orchestrates; it contains no business formulas. `crm_views.py` renders only.
 
 This boundary is what makes parity testing possible.
 
@@ -863,6 +899,23 @@ Decision rule:
 - **5–6 of 7.1–7.6:** invest in the commercial track.
 - **3–4:** keep as a portfolio piece; run one more guided pilot.
 - **≤ 2:** stop. The problem is real but this solution is not the one they will use.
+
+### M8 - Customer CRM foundation (approved new product layer)
+
+**Goal:** give the restaurant a working customer capture and retention layer without weakening the analytics contract. This runs alongside the existing M0-M7 track and does not mark M4's manual 4.3 or M6/M7 as complete.
+
+KPIs:
+| # | KPI | Pass condition |
+|---|---|---|
+| 8.1 | Public QR capture | `?join=<slug>` opens without admin login; valid name/phone/email/optional birthday/consent creates one customer and issues one discount code; customer sees the code immediately |
+| 8.2 | Duplicate and consent handling | Duplicate normalised phone is rejected without changing data; explicit update keeps original code and records history; consent is required to join, and withdrawn-consent customers are excluded from CSV/export with a counted exclusion |
+| 8.3 | Discount lifecycle | Configurable one-time offer (default 30% off); issued code stores its snapshot; manual redeem marks once and rejects a second redeem |
+| 8.4 | Plan gating | Starter gets QR/capture/list/search/view/redeem; Growth/Pro adds birthdays, segments, copyable templates, consented CSV export and notes/tags; Enterprise/Executive entitles automation hooks but shows only a no-send stub |
+| 8.5 | Tenant isolation | Customers, discount codes and history are scoped by `restaurant_id`; one restaurant cannot list, update or redeem another restaurant's records/codes |
+| 8.6 | Analytics regression | All existing M0-M5 tests remain green; 39 measures, 95% gate, CSV/Excel upload and dashboard behaviour unchanged |
+| 8.7 | CRM evidence | Tests and saved evidence in `5_Handover\evidence\M8\evidence.md`; no client data, database or real-figure screenshots committed |
+
+**Gate:** 8.1-8.7 pass. Enterprise automation, multi-outlet accounts/roles and POS/receipt linkage remain future work.
 
 ---
 
