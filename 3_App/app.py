@@ -51,6 +51,8 @@ from theme import CSS, COLORS
 from demo_data import build_demo_data
 from sqlite_store import SqliteStore
 from crm_views import render_customers_page, render_public_join
+from ai_context import build_restaurant_context
+from ai_assistant import answer_question
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
@@ -1101,6 +1103,8 @@ def _render_dashboard_body(df, ex, demo=False):
     with tabs[5]:
         _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
 
+    render_ask_sandwich(sales_df=fdf, expenses_df=ex, ctx=ctx)
+
 
 def render_public_analytics():
     st.markdown(
@@ -1895,6 +1899,64 @@ def render_upload_flow():
             ss.begun = True
             ss.dashboard_loader = True
             st.rerun()
+
+
+def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
+    """Read-only AI guidance grounded in deterministic restaurant context."""
+    st.markdown(
+        '<div class="crm-section-head"><span class="eyebrow-text">AI assistant</span>'
+        "<h2>Ask Sandwich</h2></div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Read-only guidance. Numbers come from your loaded data and existing calculations. "
+        "What-if simulations run in memory only and do not change uploaded files or saved records."
+    )
+    store = get_store()
+    try:
+        customers = store.list_customers()
+    except Exception:
+        customers = []
+    context = build_restaurant_context(
+        restaurant=store.get_restaurant(),
+        plan=ss.get("plan"),
+        sales_df=sales_df,
+        expenses_df=expenses_df,
+        filter_context=ctx,
+        customers=customers,
+    )
+    with st.expander("See context used (deterministic)", expanded=False):
+        st.json({
+            "restaurant": context.get("restaurant"),
+            "filters": context.get("filters"),
+            "data": context.get("data"),
+            "kpis": context.get("kpis"),
+            "gate": context.get("gate"),
+            "crm": context.get("crm"),
+            "top_items": context.get("top_items"),
+        })
+
+    prompt = st.text_area(
+        "Ask a question",
+        key="ask_sandwich_prompt",
+        placeholder="e.g. Why is net profit locked? What if costs drop 5%? Which customers should I message this week?",
+        height=90,
+    )
+    c1, c2 = st.columns([1, 3])
+    with c1:
+        ask = st.button("Ask Sandwich", key="ask_sandwich_run", type="primary", width="stretch")
+    with c2:
+        st.caption("Optional local model: set SANDWICH_OLLAMA_MODEL (and Ollama running). No Gemini/ChatGPT.")
+
+    if ask:
+        result = answer_question(prompt, context, use_local_model=True)
+        ss["ask_sandwich_answer"] = result
+
+    result = ss.get("ask_sandwich_answer")
+    if result:
+        st.markdown("**Answer**")
+        st.markdown(result.get("answer") or "")
+        st.caption(f"Mode: {result.get('mode', 'deterministic')} ? no files/DB changed")
 
 
 def render_workspace():
