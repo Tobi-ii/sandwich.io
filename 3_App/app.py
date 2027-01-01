@@ -1332,6 +1332,7 @@ def render_upload_flow():
 
         if st.button("Continue to costs", type="primary", disabled=not report.ok_to_continue):
             ss.step = 2
+            ss.cost_phase = "costs"
             st.rerun()
     elif step == 2:
         step_summary = report.summary
@@ -1404,145 +1405,162 @@ def render_upload_flow():
             ss.pending_cost_save = None
             st.rerun()
 
-        st.markdown("### Add costs", unsafe_allow_html=True)
-        st.caption(
-            "Cost book sorted by revenue. Search, edit, or bulk paste unit costs; "
-            "blank means uncosted, not zero. Skipping is allowed; profit stays gated until 95% coverage.",
-            unsafe_allow_html=True,
-        )
+        ss.setdefault("cost_phase", "costs")
+        if ss.get("cost_phase", "costs") == "costs":
+            st.markdown("### Add costs", unsafe_allow_html=True)
+            st.caption(
+                "Cost book sorted by revenue. Search, edit, or bulk paste unit costs; "
+                "blank means uncosted, not zero. Skipping is allowed; profit stays gated until 95% coverage.",
+                unsafe_allow_html=True,
+            )
 
-        sc1, sc2 = st.columns([3.2, 1.2])
-        with sc1:
-            search_q = st.text_input(
-                "Search cost book", placeholder="Search item or dish", key="cost_search"
-            )
-        with sc2:
-            sort_by = st.selectbox(
-                "Sort by", ["Revenue (high to low)", "Item name (A-Z)"], key="cost_sort"
-            )
-        shown = costs_lib.search_cost_book(book, search_q)
-        if sort_by.startswith("Item"):
-            shown = shown.sort_values("item_name", kind="mergesort").reset_index(drop=True)
-        else:
-            shown = shown.sort_values(
-                ["revenue", "item_name"], ascending=[False, True], kind="mergesort"
-            ).reset_index(drop=True)
-        edit_frame = pd.DataFrame({
-            "item_name": shown["item_name"],
-            "dish": shown["dish"],
-            "size_code": shown["size_code"],
-            "category": shown["category"],
-            "units": shown["units"],
-            "revenue": shown["revenue"],
-            "selling_price": shown["unit_price"],
-            "cost_price": shown["unit_cost"],
-            "note": shown["note"],
-        })
-        updates = {}
-        note_updates = {}
-        if edit_frame.empty:
-            st.info("No cost-book items match that search.")
-            edited = edit_frame
-        else:
-            editor_key = (
-                f"cost_editor_{len(search_q)}_{sum(ord(ch) for ch in search_q)}_"
-                f"{'name' if sort_by.startswith('Item') else 'revenue'}"
-            )
-            edited = st.data_editor(
-                edit_frame,
-                column_config={
-                    "item_name": st.column_config.TextColumn("Item", disabled=True),
-                    "dish": st.column_config.TextColumn("Dish", disabled=True),
-                    "size_code": st.column_config.TextColumn("Size", disabled=True),
-                    "category": st.column_config.TextColumn("Category", disabled=True),
-                    "units": st.column_config.NumberColumn("Units", disabled=True, format="%.0f"),
-                    "revenue": st.column_config.NumberColumn("Revenue", disabled=True, format="%.0f"),
-                    "selling_price": st.column_config.NumberColumn("Selling price", disabled=True, format="%.2f"),
-                    "cost_price": st.column_config.NumberColumn("Cost price", min_value=0.0, format="%.2f"),
-                    "note": st.column_config.TextColumn("Note"),
-                },
-                hide_index=True,
-                width="stretch",
-                height=420,
-                key=editor_key,
-            )
-            originals = shown.set_index("item_name")
-            for _, row in edited.iterrows():
-                name = str(row["item_name"])
-                old_cost = originals.at[name, "unit_cost"]
-                old_val = None if pd.isna(old_cost) else float(old_cost)
-                new_raw = row["cost_price"]
-                new_val = None if pd.isna(new_raw) else float(new_raw)
-                if new_val != old_val:
-                    updates[name] = new_val
-                old_note = originals.at[name, "note"]
-                old_note_text = "" if pd.isna(old_note) else str(old_note)
-                new_note_raw = row.get("note", "")
-                new_note_text = "" if pd.isna(new_note_raw) else str(new_note_raw)
-                if new_note_text != old_note_text:
-                    note_updates[name] = new_note_text
+            sc1, sc2 = st.columns([3.2, 1.2])
+            with sc1:
+                search_q = st.text_input(
+                    "Search cost book", placeholder="Search item or dish", key="cost_search"
+                )
+            with sc2:
+                sort_by = st.selectbox(
+                    "Sort by", ["Revenue (high to low)", "Item name (A-Z)"], key="cost_sort"
+                )
+            shown = costs_lib.search_cost_book(book, search_q)
+            if sort_by.startswith("Item"):
+                shown = shown.sort_values("item_name", kind="mergesort").reset_index(drop=True)
+            else:
+                shown = shown.sort_values(
+                    ["revenue", "item_name"], ascending=[False, True], kind="mergesort"
+                ).reset_index(drop=True)
+            edit_frame = pd.DataFrame({
+                "item_name": shown["item_name"],
+                "dish": shown["dish"],
+                "size_code": shown["size_code"],
+                "category": shown["category"],
+                "units": shown["units"],
+                "revenue": shown["revenue"],
+                "selling_price": shown["unit_price"],
+                "cost_price": shown["unit_cost"],
+                "note": shown["note"],
+            })
+            updates = {}
+            note_updates = {}
+            if edit_frame.empty:
+                st.info("No cost-book items match that search.")
+                edited = edit_frame
+            else:
+                editor_key = (
+                    f"cost_editor_{len(search_q)}_{sum(ord(ch) for ch in search_q)}_"
+                    f"{'name' if sort_by.startswith('Item') else 'revenue'}"
+                )
+                edited = st.data_editor(
+                    edit_frame,
+                    column_config={
+                        "item_name": st.column_config.TextColumn("Item", disabled=True),
+                        "dish": st.column_config.TextColumn("Dish", disabled=True),
+                        "size_code": st.column_config.TextColumn("Size", disabled=True),
+                        "category": st.column_config.TextColumn("Category", disabled=True),
+                        "units": st.column_config.NumberColumn("Units", disabled=True, format="%.0f"),
+                        "revenue": st.column_config.NumberColumn("Revenue", disabled=True, format="%.0f"),
+                        "selling_price": st.column_config.NumberColumn("Selling price", disabled=True, format="%.2f"),
+                        "cost_price": st.column_config.NumberColumn("Cost price", min_value=0.0, format="%.2f"),
+                        "note": st.column_config.TextColumn("Note"),
+                    },
+                    hide_index=True,
+                    width="stretch",
+                    height=420,
+                    key=editor_key,
+                )
+                originals = shown.set_index("item_name")
+                for _, row in edited.iterrows():
+                    name = str(row["item_name"])
+                    old_cost = originals.at[name, "unit_cost"]
+                    old_val = None if pd.isna(old_cost) else float(old_cost)
+                    new_raw = row["cost_price"]
+                    new_val = None if pd.isna(new_raw) else float(new_raw)
+                    if new_val != old_val:
+                        updates[name] = new_val
+                    old_note = originals.at[name, "note"]
+                    old_note_text = "" if pd.isna(old_note) else str(old_note)
+                    new_note_raw = row.get("note", "")
+                    new_note_text = "" if pd.isna(new_note_raw) else str(new_note_raw)
+                    if new_note_text != old_note_text:
+                        note_updates[name] = new_note_text
 
-        pending = ss.get("pending_cost_save")
-        if pending:
-            warning_lines = [
-                f"{w['item_name']}: cost \u20a6{w['unit_cost']:,.2f} is above the "
-                f"selling price \u20a6{w['unit_price']:,.2f}"
-                for w in pending["warnings"][:10]
-            ]
-            st.warning(
-                "Negative margin warning. Nothing has been saved yet:\n\n- "
-                + "\n- ".join(warning_lines)
+            pending = ss.get("pending_cost_save")
+            if pending:
+                warning_lines = [
+                    f"{w['item_name']}: cost \u20a6{w['unit_cost']:,.2f} is above the "
+                    f"selling price \u20a6{w['unit_price']:,.2f}"
+                    for w in pending["warnings"][:10]
+                ]
+                st.warning(
+                    "Negative margin warning. Nothing has been saved yet:\n\n- "
+                    + "\n- ".join(warning_lines)
+                )
+                wc1, wc2 = st.columns([1.0, 1.6])
+                with wc1:
+                    if st.button("Save anyway", type="primary", key="cost_confirm_negative"):
+                        with loading("Saving costs…"):
+                            costs_lib.save_cost_updates(
+                                store, book, pending["updates"],
+                                notes=pending.get("notes"), source=pending["source"],
+                                confirm_negative=True,
+                            )
+                        apply_cost_updates(pending["updates"])
+                        ss.pending_cost_save = None
+                        st.rerun()
+                with wc2:
+                    if st.button("Cancel negative-margin save", key="cost_cancel_negative"):
+                        ss.pending_cost_save = None
+                        st.rerun()
+
+            cov = cost_coverage_detail(ss.uploaded_df)
+            st.progress(
+                min(max(cov["coverage"], 0.0), 1.0),
+                text=f"{cov['coverage']:.2%} of revenue costed",
             )
-            wc1, wc2 = st.columns([1.0, 1.6])
-            with wc1:
-                if st.button("Save anyway", type="primary", key="cost_confirm_negative"):
-                    with loading("Saving costs…"):
-                        costs_lib.save_cost_updates(
-                            store, book, pending["updates"],
-                            notes=pending.get("notes"), source=pending["source"],
-                            confirm_negative=True,
-                        )
-                    apply_cost_updates(pending["updates"])
-                    ss.pending_cost_save = None
+            st.caption(costs_lib.gate_message(cov["coverage"], cov["uncosted_items"]))
+
+            c1, c2 = st.columns(2)
+            with c1:
+                if st.button("Apply item costs", type="primary", key="apply_item_costs"):
+                    submit_cost_updates(updates, "edit", notes=note_updates)
+            with c2:
+                if st.button("Skip item costs", key="skip_item_costs"):
                     st.rerun()
-            with wc2:
-                if st.button("Cancel negative-margin save", key="cost_cancel_negative"):
-                    ss.pending_cost_save = None
+
+            with st.expander("Bulk paste costs (item_name, unit_cost)"):
+                st.caption(
+                    "Paste two columns: item_name and unit_cost. Optional header row. "
+                    "A blank cost cell clears that item back to uncosted."
+                )
+                pasted = st.text_area(
+                    "Bulk cost list", key="cost_bulk_text", height=150,
+                    label_visibility="collapsed",
+                )
+                if st.button("Apply bulk paste", key="apply_bulk_costs"):
+                    bulk_updates, bulk_errors = costs_lib.parse_bulk_costs(
+                        pasted, valid_items=book["item_name"].tolist()
+                    )
+                    if bulk_errors:
+                        st.error("Fix these lines before saving:\n\n- " + "\n- ".join(bulk_errors[:10]))
+                    else:
+                        submit_cost_updates(bulk_updates, "bulk_paste")
+
+            st.markdown("---")
+            nav1, nav2 = st.columns([1, 1])
+            with nav1:
+                if st.button("Skip costs for now", key="skip_costs_next_expenses", width="stretch"):
+                    ss.cost_phase = "expenses"
                     st.rerun()
-
-        cov = cost_coverage_detail(ss.uploaded_df)
-        st.progress(
-            min(max(cov["coverage"], 0.0), 1.0),
-            text=f"{cov['coverage']:.2%} of revenue costed",
-        )
-        st.caption(costs_lib.gate_message(cov["coverage"], cov["uncosted_items"]))
-
-        c1, c2 = st.columns(2)
-        with c1:
-            if st.button("Apply item costs", type="primary", key="apply_item_costs"):
-                submit_cost_updates(updates, "edit", notes=note_updates)
-        with c2:
-            if st.button("Skip item costs", key="skip_item_costs"):
+        with nav2:
+            if st.button("Next: Expenses →", key="next_to_expenses", type="primary", width="stretch"):
+                ss.cost_phase = "expenses"
                 st.rerun()
 
-        with st.expander("Bulk paste costs (item_name, unit_cost)"):
-            st.caption(
-                "Paste two columns: item_name and unit_cost. Optional header row. "
-                "A blank cost cell clears that item back to uncosted."
-            )
-            pasted = st.text_area(
-                "Bulk cost list", key="cost_bulk_text", height=150,
-                label_visibility="collapsed",
-            )
-            if st.button("Apply bulk paste", key="apply_bulk_costs"):
-                bulk_updates, bulk_errors = costs_lib.parse_bulk_costs(
-                    pasted, valid_items=book["item_name"].tolist()
-                )
-                if bulk_errors:
-                    st.error("Fix these lines before saving:\n\n- " + "\n- ".join(bulk_errors[:10]))
-                else:
-                    submit_cost_updates(bulk_updates, "bulk_paste")
-
+    if ss.get("cost_phase") == "expenses":
+        if st.button("Back to costs", key="back_to_costs_phase", width="stretch"):
+            ss.cost_phase = "costs"
+            st.rerun()
         st.markdown("#### Expenses (rent, salaries, fuel, ...)", unsafe_allow_html=True)
         st.caption(
             "Add expenses with their payment date and spread. Each row is allocated over "
@@ -1901,34 +1919,13 @@ def render_upload_flow():
             st.rerun()
 
 
-def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
-    """Read-only AI guidance grounded in deterministic restaurant context."""
-    st.markdown(
-        '<div class="crm-section-head"><span class="eyebrow-text">AI assistant</span>'
-        "<h2>Ask Sandwich</h2></div>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        """
-        <div class="crm-detail-card" style="margin-top:.2rem;">
-          <div class="crm-passport-kicker">What this is</div>
-          <div class="crm-detail-title" style="font-size:1.05rem;">Your restaurant guide</div>
-          <p style="margin:.35rem 0 0;color:var(--muted);font-size:.86rem;line-height:1.6;">
-            Ask questions about sales, profit, customers, or run what-if calculations.
-            Answers use your loaded data and Sandwich calculations (deterministic). What-if
-            simulations are in-memory only ? nothing in your uploads or saved records is changed.
-          </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
+def _ask_sandwich_context(sales_df, expenses_df, ctx):
     store = get_store()
     try:
         customers = store.list_customers()
     except Exception:
         customers = []
-    context = build_restaurant_context(
+    return build_restaurant_context(
         restaurant=store.get_restaurant(),
         plan=ss.get("plan"),
         sales_df=sales_df,
@@ -1937,7 +1934,15 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
         customers=customers,
     )
 
-    # Quick, intuitive prompts (pre-answered on click).
+
+def _render_ask_sandwich_body(*, sales_df, expenses_df, ctx) -> None:
+    """Read-only AI guidance grounded in deterministic restaurant context."""
+    st.caption(
+        "Ask about sales, profit, customers, or run what-if calculations. "
+        "Answers use your loaded data (deterministic). What-ifs are in-memory only ? no files/DB changed."
+    )
+    context = _ask_sandwich_context(sales_df, expenses_df, ctx)
+
     suggestions = [
         ("How are we doing?", "Give me a performance summary"),
         ("Why is net profit locked?", "Why is net profit locked?"),
@@ -1945,9 +1950,9 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
         ("Who should I message?", "Which customers should I message this week?"),
     ]
     st.markdown('<div class="crm-mini-label">Quick questions</div>', unsafe_allow_html=True)
-    cols = st.columns(4, gap="small")
-    for i, (col, (label, question)) in enumerate(zip(cols, suggestions)):
-        with col:
+    cols = st.columns(2, gap="small")
+    for i, (label, question) in enumerate(suggestions):
+        with cols[i % 2]:
             if st.button(label, key=f"ask_suggest_{i}", width="stretch"):
                 ss["ask_sandwich_prompt"] = question
                 ss["ask_sandwich_answer"] = answer_question(question, context, use_local_model=True)
@@ -1958,17 +1963,16 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
         placeholder="e.g. What changed this period? What if prices go up 10%? How many consented customers do I have?",
         height=90,
     )
-    c1, c2 = st.columns([1, 3])
+    c1, c2 = st.columns([1, 2])
     with c1:
-        ask = st.button("Ask Sandwich", key="ask_sandwich_run", type="primary", width="stretch")
+        ask = st.button("Ask", key="ask_sandwich_run", type="primary", width="stretch")
     with c2:
-        st.caption("Optional local model: set SANDWICH_OLLAMA_MODEL (Ollama). No Gemini/ChatGPT.")
+        st.caption("Optional local model: SANDWICH_OLLAMA_MODEL. No Gemini/ChatGPT.")
 
     if ask:
         result = answer_question(prompt, context, use_local_model=True)
         ss["ask_sandwich_answer"] = result
 
-    # Show a default answer so the module feels alive/useful immediately.
     if not ss.get("ask_sandwich_answer"):
         ss["ask_sandwich_answer"] = answer_question("Give me a performance summary", context, use_local_model=False)
 
@@ -1988,6 +1992,38 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
             "crm": context.get("crm"),
             "top_items": context.get("top_items"),
         })
+
+
+@st.dialog("Ask Sandwich", width="large")
+def ask_sandwich_dialog(sales_df, expenses_df, ctx):
+    _render_ask_sandwich_body(sales_df=sales_df, expenses_df=expenses_df, ctx=ctx)
+
+
+def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
+    """Floating launcher for Ask Sandwich."""
+    ss["_ask_ctx"] = (sales_df, expenses_df, ctx)
+    st.markdown(
+        """
+        <style>
+        div:has(> .st-key-ask_sandwich_fab) {
+          position: fixed !important;
+          right: 1.2rem;
+          bottom: 1.2rem;
+          z-index: 999;
+          width: auto !important;
+        }
+        .st-key-ask_sandwich_fab button {
+          border-radius: 999px !important;
+          padding: 0.8rem 1.1rem !important;
+          box-shadow: 0 10px 24px rgba(232,117,0,.28) !important;
+          font-weight: 700 !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button("Ask Sandwich", key="ask_sandwich_fab", type="primary"):
+        ask_sandwich_dialog(sales_df, expenses_df, ctx)
 
 
 def render_workspace():
@@ -2028,6 +2064,7 @@ def render_workspace():
             if st.button("Edit costs & expenses", key="edit_costs_btn", width="stretch"):
                 ss.begun = False
                 ss.step = 2
+                ss.cost_phase = "costs"
                 ss.pending_upload = None
                 ss.reupload_open = False
                 st.rerun()
