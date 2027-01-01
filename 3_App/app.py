@@ -2000,30 +2000,14 @@ def ask_sandwich_dialog(sales_df, expenses_df, ctx):
 
 
 def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
-    """Floating launcher for Ask Sandwich."""
-    ss["_ask_ctx"] = (sales_df, expenses_df, ctx)
-    st.markdown(
-        """
-        <style>
-        div:has(> .st-key-ask_sandwich_fab) {
-          position: fixed !important;
-          right: 1.2rem;
-          bottom: 1.2rem;
-          z-index: 999;
-          width: auto !important;
-        }
-        .st-key-ask_sandwich_fab button {
-          border-radius: 999px !important;
-          padding: 0.8rem 1.1rem !important;
-          box-shadow: 0 10px 24px rgba(232,117,0,.28) !important;
-          font-weight: 700 !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-    if st.button("Ask Sandwich", key="ask_sandwich_fab", type="primary"):
-        ask_sandwich_dialog(sales_df, expenses_df, ctx)
+    """Launcher for Ask Sandwich."""
+    st.markdown("<div style='height:.5rem'></div>", unsafe_allow_html=True)
+    c1, c2 = st.columns([1, 5])
+    with c1:
+        if st.button("Ask Sandwich", key="ask_sandwich_fab", type="primary", width="stretch"):
+            ask_sandwich_dialog(sales_df, expenses_df, ctx)
+    with c2:
+        st.caption("Ask questions, get summaries, or run what-if calculations (read-only).")
 
 
 def render_workspace():
