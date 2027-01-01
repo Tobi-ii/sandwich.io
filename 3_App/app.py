@@ -1552,10 +1552,10 @@ def render_upload_flow():
                 if st.button("Skip costs for now", key="skip_costs_next_expenses", width="stretch"):
                     ss.cost_phase = "expenses"
                     st.rerun()
-        with nav2:
-            if st.button("Next: Expenses →", key="next_to_expenses", type="primary", width="stretch"):
-                ss.cost_phase = "expenses"
-                st.rerun()
+            with nav2:
+                if st.button("Next: Expenses \u2192", key="next_to_expenses", type="primary", width="stretch"):
+                    ss.cost_phase = "expenses"
+                    st.rerun()
 
     if ss.get("cost_phase") == "expenses":
         if st.button("Back to costs", key="back_to_costs_phase", width="stretch"):
