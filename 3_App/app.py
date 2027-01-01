@@ -2004,25 +2004,54 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
     st.markdown(
         """
         <style>
+        .ask-fab-hint {
+          position: fixed;
+          right: 1.25rem;
+          bottom: calc(1.25rem + 62px);
+          z-index: 1001;
+          background: #FFFFFF;
+          color: #1E222B;
+          border: 1px solid var(--line);
+          border-radius: 999px;
+          padding: .45rem .8rem;
+          font-size: .78rem;
+          font-weight: 600;
+          box-shadow: 0 8px 20px rgba(30,34,43,.10);
+          pointer-events: none;
+        }
+        .ask-fab-hint:after {
+          content: "";
+          position: absolute;
+          right: 1.4rem;
+          bottom: -6px;
+          width: 10px;
+          height: 10px;
+          background: #FFFFFF;
+          border-right: 1px solid var(--line);
+          border-bottom: 1px solid var(--line);
+          transform: rotate(45deg);
+        }
         .st-key-ask_sandwich_fab {
           position: fixed !important;
           right: 1.25rem !important;
-          bottom: 1.25rem !important;
+          bottom: calc(1.25rem + 5px) !important;
           z-index: 1001 !important;
           width: auto !important;
         }
         .st-key-ask_sandwich_fab button {
           border-radius: 999px !important;
-          padding: 0.8rem 1.15rem !important;
+          padding: 0.82rem 1.15rem !important;
           box-shadow: 0 10px 24px rgba(232,117,0,.28) !important;
           font-weight: 700 !important;
           white-space: nowrap !important;
+          gap: .45rem !important;
         }
         </style>
+        <div class="ask-fab-hint">Ask me anything</div>
         """,
         unsafe_allow_html=True,
     )
-    if st.button("?? Ask Sandwich", key="ask_sandwich_fab", type="primary"):
+    if st.button("??  Ask Sandwich", key="ask_sandwich_fab", type="primary"):
         ask_sandwich_dialog(sales_df, expenses_df, ctx)
 
 
