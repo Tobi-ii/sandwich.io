@@ -1908,10 +1908,21 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
         "<h2>Ask Sandwich</h2></div>",
         unsafe_allow_html=True,
     )
-    st.caption(
-        "Read-only guidance. Numbers come from your loaded data and existing calculations. "
-        "What-if simulations run in memory only and do not change uploaded files or saved records."
+    st.markdown(
+        """
+        <div class="crm-detail-card" style="margin-top:.2rem;">
+          <div class="crm-passport-kicker">What this is</div>
+          <div class="crm-detail-title" style="font-size:1.05rem;">Your restaurant guide</div>
+          <p style="margin:.35rem 0 0;color:var(--muted);font-size:.86rem;line-height:1.6;">
+            Ask questions about sales, profit, customers, or run what-if calculations.
+            Answers use your loaded data and Sandwich calculations (deterministic). What-if
+            simulations are in-memory only ? nothing in your uploads or saved records is changed.
+          </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
+
     store = get_store()
     try:
         customers = store.list_customers()
@@ -1925,6 +1936,48 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
         filter_context=ctx,
         customers=customers,
     )
+
+    # Quick, intuitive prompts (pre-answered on click).
+    suggestions = [
+        ("How are we doing?", "Give me a performance summary"),
+        ("Why is net profit locked?", "Why is net profit locked?"),
+        ("What if costs drop 5%?", "What if costs drop 5%?"),
+        ("Who should I message?", "Which customers should I message this week?"),
+    ]
+    st.markdown('<div class="crm-mini-label">Quick questions</div>', unsafe_allow_html=True)
+    cols = st.columns(4, gap="small")
+    for i, (col, (label, question)) in enumerate(zip(cols, suggestions)):
+        with col:
+            if st.button(label, key=f"ask_suggest_{i}", width="stretch"):
+                ss["ask_sandwich_prompt"] = question
+                ss["ask_sandwich_answer"] = answer_question(question, context, use_local_model=True)
+
+    prompt = st.text_area(
+        "Ask your own question",
+        key="ask_sandwich_prompt",
+        placeholder="e.g. What changed this period? What if prices go up 10%? How many consented customers do I have?",
+        height=90,
+    )
+    c1, c2 = st.columns([1, 3])
+    with c1:
+        ask = st.button("Ask Sandwich", key="ask_sandwich_run", type="primary", width="stretch")
+    with c2:
+        st.caption("Optional local model: set SANDWICH_OLLAMA_MODEL (Ollama). No Gemini/ChatGPT.")
+
+    if ask:
+        result = answer_question(prompt, context, use_local_model=True)
+        ss["ask_sandwich_answer"] = result
+
+    # Show a default answer so the module feels alive/useful immediately.
+    if not ss.get("ask_sandwich_answer"):
+        ss["ask_sandwich_answer"] = answer_question("Give me a performance summary", context, use_local_model=False)
+
+    result = ss.get("ask_sandwich_answer")
+    if result:
+        st.markdown("**Answer**")
+        st.markdown(result.get("answer") or "")
+        st.caption(f"Mode: {result.get('mode', 'deterministic')} ? read-only ? no files/DB changed")
+
     with st.expander("See context used (deterministic)", expanded=False):
         st.json({
             "restaurant": context.get("restaurant"),
@@ -1935,28 +1988,6 @@ def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
             "crm": context.get("crm"),
             "top_items": context.get("top_items"),
         })
-
-    prompt = st.text_area(
-        "Ask a question",
-        key="ask_sandwich_prompt",
-        placeholder="e.g. Why is net profit locked? What if costs drop 5%? Which customers should I message this week?",
-        height=90,
-    )
-    c1, c2 = st.columns([1, 3])
-    with c1:
-        ask = st.button("Ask Sandwich", key="ask_sandwich_run", type="primary", width="stretch")
-    with c2:
-        st.caption("Optional local model: set SANDWICH_OLLAMA_MODEL (and Ollama running). No Gemini/ChatGPT.")
-
-    if ask:
-        result = answer_question(prompt, context, use_local_model=True)
-        ss["ask_sandwich_answer"] = result
-
-    result = ss.get("ask_sandwich_answer")
-    if result:
-        st.markdown("**Answer**")
-        st.markdown(result.get("answer") or "")
-        st.caption(f"Mode: {result.get('mode', 'deterministic')} ? no files/DB changed")
 
 
 def render_workspace():
