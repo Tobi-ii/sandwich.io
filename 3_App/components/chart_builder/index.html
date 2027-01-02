@@ -9,7 +9,8 @@
       --accent:#E87500; --accent-light:#FFF4E6; --radius:12px;
       font-family: Inter, system-ui, -apple-system, sans-serif;
     }
-    body { margin:0; background:transparent; color:var(--text); }
+    html, body { margin:0; padding:0; background:transparent; color:var(--text); overflow:hidden; }
+    body { height:auto; }
     .wrap { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:16px; }
     .title { font-size:14px; font-weight:700; margin:0 0 4px; }
     .sub { font-size:12px; color:var(--muted); margin:0 0 14px; line-height:1.5; }
@@ -145,8 +146,13 @@
     function init() {
       sendMessageToStreamlitClient("streamlit:componentReady", {apiVersion:1});
     }
+    let lastHeight = 0;
     function setFrameHeight() {
-      const height = document.documentElement.scrollHeight + 20;
+      const wrap = document.querySelector('.wrap');
+      const h = Math.ceil((wrap ? wrap.getBoundingClientRect().height : document.body.scrollHeight) + 16);
+      const height = Math.min(Math.max(h, 320), 460);
+      if (Math.abs(height - lastHeight) < 6) return;
+      lastHeight = height;
       sendMessageToStreamlitClient("streamlit:setFrameHeight", {height});
     }
     function sendValue() {
@@ -223,7 +229,10 @@
       renderSlots(); setFrameHeight();
     });
 
-    renderSectors(); renderSlots(); wireDrops(); init(); setFrameHeight(); sendValue();
+    renderSectors(); renderSlots(); wireDrops(); init();
+    setFrameHeight();
+    window.addEventListener("load", () => setFrameHeight());
+    window.addEventListener("resize", () => setFrameHeight());
   </script>
 </body>
 </html>
