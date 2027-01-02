@@ -2320,6 +2320,23 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         [data-testid="stDataFrame"], [data-testid="stTable"] {{
           background: {preset['surface']} !important;
         }}
+        [data-testid="stMarkdownContainer"] table,
+        [data-testid="stMarkdownContainer"] th,
+        [data-testid="stMarkdownContainer"] td {{
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+          background: transparent !important;
+        }}
+        [data-testid="stMarkdownContainer"] th {{
+          background: {preset['surface']} !important;
+          font-weight: 700 !important;
+        }}
+        [data-testid="stMarkdownContainer"] tr:nth-child(even) td {{
+          background: {preset['surface']}22 !important;
+        }}
+        .stDataFrame, .stDataFrame * {{
+          color: {preset['text']} !important;
+        }}
         /* form controls */
         div[data-baseweb="input"] > div, div[data-baseweb="select"] > div,
         div[data-baseweb="base-input"] > div, textarea {{
