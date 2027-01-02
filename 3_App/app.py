@@ -2033,36 +2033,52 @@ THEME_PRESETS = {
         "accent": "#E87500",
         "accent_hover": "#D46900",
         "accent_light": "#FFF4E6",
+        "accent_border": "#F9DCC0",
         "bg": "#F6F7F9",
         "surface": "#FFFFFF",
         "text": "#1E222B",
+        "muted": "#5A5F6A",
+        "muted2": "#8A8F98",
+        "line": "#E3E5E8",
     },
     "Ocean": {
         "label": "Ocean",
         "accent": "#0F766E",
         "accent_hover": "#115E59",
         "accent_light": "#ECFEFF",
+        "accent_border": "#BEE3E6",
         "bg": "#F3F8FA",
         "surface": "#FFFFFF",
         "text": "#102A43",
+        "muted": "#486581",
+        "muted2": "#7B8794",
+        "line": "#D9E2EC",
     },
     "Forest": {
         "label": "Forest",
         "accent": "#2F855A",
         "accent_hover": "#276749",
         "accent_light": "#F0FFF4",
+        "accent_border": "#C6F6D5",
         "bg": "#F5F8F5",
         "surface": "#FFFFFF",
         "text": "#1C2B1F",
+        "muted": "#4A5D50",
+        "muted2": "#7C8F82",
+        "line": "#DCE7DF",
     },
     "Midnight": {
         "label": "Midnight",
         "accent": "#F59E0B",
         "accent_hover": "#D97706",
         "accent_light": "#3A2A12",
+        "accent_border": "#6B4A12",
         "bg": "#111827",
         "surface": "#1F2937",
         "text": "#F9FAFB",
+        "muted": "#D1D5DB",
+        "muted2": "#9CA3AF",
+        "line": "#374151",
     },
 }
 
@@ -2084,6 +2100,9 @@ def apply_saved_preferences() -> None:
 
 def apply_theme_preset(preset_name: str | None = None) -> None:
     preset = THEME_PRESETS.get(preset_name or ss.get("theme_preset") or "Sandwich", THEME_PRESETS["Sandwich"])
+    is_dark = (preset_name or ss.get("theme_preset") or "Sandwich") == "Midnight"
+    header_bg = "rgba(17,24,39,.92)" if is_dark else "rgba(255,255,255,.92)"
+    card_shadow = "0 1px 2px rgba(0,0,0,.35)" if is_dark else "0 1px 2px rgba(0,0,0,.03)"
     st.markdown(
         f"""
         <style>
@@ -2091,11 +2110,69 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
           --accent: {preset['accent']};
           --accent-hover: {preset['accent_hover']};
           --accent-light: {preset['accent_light']};
+          --accent-border: {preset.get('accent_border', preset['accent_light'])};
           --bg: {preset['bg']};
+          --page: {preset['bg']};
           --surface: {preset['surface']};
           --text: {preset['text']};
+          --ink: {preset['text']};
+          --ink-2: {preset.get('muted', preset['text'])};
+          --muted: {preset.get('muted', '#5A5F6A')};
+          --muted-2: {preset.get('muted2', '#8A8F98')};
+          --line: {preset.get('line', '#E3E5E8')};
         }}
-        .stApp {{ background: {preset['bg']}; color: {preset['text']}; }}
+        html, body, .stApp {{ background: {preset['bg']} !important; color: {preset['text']} !important; }}
+        [data-testid="stAppViewContainer"], [data-testid="stHeader"], [data-testid="stSidebar"] {{
+          background: {preset['bg']} !important; color: {preset['text']} !important;
+        }}
+        .st-key-site_header {{
+          background: {header_bg} !important;
+          border-bottom: 1px solid {preset.get('line', '#E3E5E8')} !important;
+        }}
+        .st-key-site_header button p,
+        .st-key-site_header .logo-wordmark,
+        .st-key-site_header [data-testid="stMarkdownContainer"] p {{
+          color: {preset['text']} !important;
+        }}
+        .st-key-site_header .st-key-nav_signout button p {{ color: {preset.get('muted', '#5A5F6A')} !important; }}
+        [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] p,
+        [data-testid="stMarkdownContainer"] li, [data-testid="stMarkdownContainer"] span,
+        [data-testid="stText"], .stCaption, label, .stSelectbox label, .stTextInput label,
+        .stTextArea label, .stDateInput label, .stMultiSelect label {{
+          color: {preset['text']};
+        }}
+        .stCaption, [data-testid="stCaptionContainer"] * {{
+          color: {preset.get('muted', '#5A5F6A')} !important;
+        }}
+        .kpi-card, .chart-card, .table-card, .join-card, .crm-detail-card, .crm-passport-empty,
+        .crm-locked, .crm-success, .st-key-crm_qr_card, .st-key-crm_passport, .st-key-card_table_customers {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+          box-shadow: {card_shadow} !important;
+        }}
+        .kpi-label, .chart-title, .table-title, .crm-mini-label, .crm-detail-row span,
+        .crm-passport-kicker, .dash-eyebrow, .eyebrow-text {{
+          color: {preset.get('muted2', '#8A8F98')} !important;
+        }}
+        .kpi-value, .crm-detail-title, .crm-passport-empty-title, .dash-title, .section-h2 {{
+          color: {preset['text']} !important;
+        }}
+        [data-testid="stDataFrame"], [data-testid="stTable"] {{
+          background: {preset['surface']} !important;
+        }}
+        /* form controls */
+        div[data-baseweb="input"] > div, div[data-baseweb="select"] > div,
+        div[data-baseweb="base-input"] > div, textarea {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
+        input, textarea {{ color: {preset['text']} !important; }}
+        /* buttons (secondary) */
+        .stButton > button {{
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
         </style>
         """,
         unsafe_allow_html=True,
