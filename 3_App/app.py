@@ -2234,6 +2234,11 @@ def apply_saved_preferences() -> None:
 def apply_theme_preset(preset_name: str | None = None) -> None:
     preset = THEME_PRESETS.get(preset_name or ss.get("theme_preset") or "Sandwich", THEME_PRESETS["Sandwich"])
     is_dark = (preset_name or ss.get("theme_preset") or "Sandwich") == "Midnight"
+    try:
+        from ui_components import set_chart_theme
+        set_chart_theme(dark=is_dark)
+    except Exception:
+        pass
     header_bg = "rgba(17,24,39,.92)" if is_dark else "rgba(255,255,255,.92)"
     card_shadow = "0 1px 2px rgba(0,0,0,.35)" if is_dark else "0 1px 2px rgba(0,0,0,.03)"
     st.markdown(

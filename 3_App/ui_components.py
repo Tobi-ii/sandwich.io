@@ -6,6 +6,14 @@ import currency as currency_lib
 
 from theme import COLORS
 
+_CHART_THEME = {"text": "#1E222B", "grid": "#F1F3F5", "line": "#E5E7EB", "dark": False}
+
+def set_chart_theme(*, dark=False):
+    if dark:
+        _CHART_THEME.update({"text": "#F9FAFB", "grid": "#37415155", "line": "#4B5563", "dark": True})
+    else:
+        _CHART_THEME.update({"text": "#1E222B", "grid": "#F1F3F5", "line": "#E5E7EB", "dark": False})
+
 
 def _kpi_html(label, value, caption=None, tone=None, small=False):
     tone_cls = f" tone-{tone}" if tone else ""
@@ -81,15 +89,15 @@ def peak_figure(series, horizontal=False, height=None, xaxis_labels=None, money=
             fig.update_yaxes(tickprefix=prefix)
     fig.update_layout(
         showlegend=False,
-        font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=11),
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
+        font=dict(family="Inter, system-ui, sans-serif", color=_CHART_THEME["text"], size=11),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         margin=dict(l=8, r=8, t=8, b=8),
         height=height,
         bargap=0.42,
     )
-    fig.update_xaxes(showgrid=False, zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
-    fig.update_yaxes(gridcolor="#F1F3F5", zeroline=False, linecolor="#E5E7EB", tickfont=dict(size=10))
+    fig.update_xaxes(showgrid=False, zeroline=False, linecolor=_CHART_THEME["line"], tickfont=dict(size=10, color=_CHART_THEME["text"]))
+    fig.update_yaxes(gridcolor=_CHART_THEME["grid"], zeroline=False, linecolor=_CHART_THEME["line"], tickfont=dict(size=10, color=_CHART_THEME["text"]))
     return fig
 
 
@@ -108,9 +116,9 @@ def heatmap_figure(matrix, height=250):
         )
     )
     fig.update_layout(
-        font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=10),
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
+        font=dict(family="Inter, system-ui, sans-serif", color=_CHART_THEME["text"], size=10),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         margin=dict(l=8, r=8, t=8, b=8),
         height=height,
     )
