@@ -2370,11 +2370,32 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         .js-plotly-plot .plotly text {{ fill: {preset.get('muted', '#5A5F6A')} !important; }}
         /* alerts / expanders / misc */
         [data-testid="stAlert"] * {{ color: inherit !important; }}
-        [data-testid="stExpander"] details {{
+        [data-testid="stExpander"] details,
+        .st-key-dashboard [data-testid="stExpander"],
+        .st-key-dashboard_filters [data-testid="stExpander"] {{
           background: {preset['surface']} !important;
           border-color: {preset.get('line', '#E3E5E8')} !important;
+          color: {preset['text']} !important;
         }}
-        [data-testid="stExpander"] summary p {{ color: {preset['text']} !important; }}
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary p,
+        .st-key-dashboard [data-testid="stExpander"] summary p,
+        .st-key-dashboard_filters [data-testid="stExpander"] summary p {{
+          color: {preset['text']} !important;
+        }}
+        .st-key-dashboard [data-testid="stExpander"] [data-baseweb="select"] > div,
+        .st-key-dashboard_filters [data-testid="stExpander"] [data-baseweb="select"] > div,
+        .st-key-dashboard [data-testid="stExpander"] [data-baseweb="input"] > div {{
+          background: {preset['surface']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+          color: {preset['text']} !important;
+        }}
+        .st-key-dashboard [data-testid="stExpander"] .stButton button,
+        .st-key-dashboard_filters [data-testid="stExpander"] .stButton button {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
         .stTabs [data-baseweb="tab-list"] {{ background: transparent !important; }}
         div[data-baseweb="popover"], div[data-baseweb="popover"] * {{
           color: {preset['text']} !important;
