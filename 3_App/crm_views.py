@@ -16,9 +16,17 @@ import pandas as pd
 import streamlit as st
 
 import crm as crm_lib
+import currency as currency_lib
 from loader import loading
 import messaging as messaging_lib
 from ui_components import kpi_grid, table_card
+
+
+def _money(value) -> str:
+    try:
+        return currency_lib.format_money(float(value or 0))
+    except Exception:
+        return currency_lib.format_money(0)
 
 
 def _esc(value) -> str:
@@ -221,7 +229,7 @@ def render_public_join(restaurant: dict, store, logo_html: str) -> None:
         )
 
 
-def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None:
+def _render_customer_detail(store, plan: str, selected: dict, user: str, *, sales_df=None, attributions=None) -> None:
     code = selected.get("discount_code") or ""
     status = selected.get("discount_status") or ""
     label = selected.get("discount_label") or ""
@@ -318,6 +326,49 @@ def _render_customer_detail(store, plan: str, selected: dict, user: str) -> None
                 st.rerun()
     else:
         st.caption("Notes and tags are available on Growth and Pro.")
+
+    # ---- Linked purchase history (attributed receipts only) ---------------
+    st.markdown('<div class="crm-passport-kicker" style="margin-top:10px;">Purchase history (linked receipts only)</div>', unsafe_allow_html=True)
+    links = attributions or []
+    history = crm_lib.customer_purchase_history(sales_df, links, customer_id=int(selected["id"]))
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Linked visits", str(history.get("receipt_count", 0)))
+    m2.metric("Total spend", _money(history.get("total_spend", 0.0)))
+    avg_ticket = history.get("avg_ticket")
+    m3.metric("Avg ticket", _money(avg_ticket) if avg_ticket is not None else "?")
+    if history.get("last_visit"):
+        st.caption(f"Last linked visit: {history.get('last_visit')}")
+    if history.get("top_items"):
+        top = ", ".join(f"{i['item_name']} ({_money(i['value'])})" for i in history["top_items"][:3])
+        st.caption(f"Top items: {top}")
+    if history.get("receipts"):
+        hist_df = pd.DataFrame([
+            {
+                "Date": r.get("sale_date") or "?",
+                "Receipt": r.get("receipt_no") or r.get("receipt_key"),
+                "Total": _money(r.get("receipt_total")),
+                "Items": r.get("line_count", 0),
+            }
+            for r in history["receipts"][:10]
+        ])
+        st.dataframe(hist_df, hide_index=True, width="stretch")
+    else:
+        st.caption("No linked receipts yet. Match a POS receipt to this customer to build purchase history (no guessing).")
+
+    if links:
+        with st.expander("Linked receipts / unmatch", expanded=False):
+            for link in links[:20]:
+                label = f"{link.get('sale_date') or '?'} ? {link.get('receipt_key')} ? {_money(link.get('receipt_total') or 0)} ? {link.get('method')}"
+                cols = st.columns([4, 1])
+                cols[0].caption(label)
+                if cols[1].button("Unmatch", key=f"unmatch_{selected['id']}_{link['id']}"):
+                    try:
+                        store.unmatch_transaction(int(link["id"]), note="Unmatched from customer passport")
+                    except crm_lib.CrmValidationError as exc:
+                        st.error(str(exc))
+                    else:
+                        _set_flash(f"Receipt {link.get('receipt_key')} unlinked from {selected.get('name')}.")
+                        st.rerun()
 
 
 def _render_batch_outreach(store, customers: list[dict], *, restaurant: dict, offer: dict) -> None:
@@ -574,6 +625,117 @@ def _render_batch_outreach(store, customers: list[dict], *, restaurant: dict, of
         )
 
 
+def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, customers: list[dict]) -> None:
+    st.markdown(
+        '<div class="crm-section-head"><span class="eyebrow-text">Receipt matching</span>'
+        "<h2>Link receipts to customers</h2></div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Orders stay in your normal POS/waiter flow. Match a receipt only when a customer is identified "
+        "(phone/name lookup). Anonymous sales remain anonymous."
+    )
+    receipts = crm_lib.receipt_summaries(sales_df)
+    attributions = store.list_transaction_attributions(status="matched")
+    coverage = crm_lib.attribution_coverage(receipts, attributions)
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Receipts loaded", str(coverage["total_receipts"]))
+    k2.metric("Linked receipts", str(coverage["matched_receipts"]))
+    k3.metric("Receipt coverage", f"{coverage['receipt_coverage_pct']:.0%}")
+    k4.metric("Sales coverage", f"{coverage['sales_coverage_pct']:.0%}")
+
+    if not receipts:
+        st.info("Load POS sales data in My Data first. Once receipts are available, you can link them to customers here.")
+        return
+    if not customers:
+        st.info("Add customers first, then link receipts to them.")
+        return
+
+    matched_keys = {str(a.get("receipt_key")) for a in attributions if a.get("status") == "matched"}
+    unmatched = [r for r in receipts if r["receipt_key"] not in matched_keys]
+    customer_options = {
+        f"{c.get('name') or 'Customer'} ? {c.get('phone') or c.get('email') or c.get('id')}": int(c["id"])
+        for c in customers
+    }
+    receipt_options = {
+        f"{r.get('sale_date') or '?'} ? #{r.get('receipt_no')} ? {_money(r.get('receipt_total'))} ({r.get('line_count', 0)} items)": r["receipt_key"]
+        for r in unmatched[:300]
+    }
+
+    with st.form("crm_match_receipt_form"):
+        left, right = st.columns([1.2, 1.2], gap="small")
+        with left:
+            receipt_label = st.selectbox(
+                "Unmatched receipt",
+                options=list(receipt_options.keys()) if receipt_options else ["No unmatched receipts"],
+                disabled=not bool(receipt_options),
+                key="crm_match_receipt",
+            )
+        with right:
+            customer_label = st.selectbox(
+                "Customer",
+                options=list(customer_options.keys()),
+                key="crm_match_customer",
+            )
+        method = st.selectbox(
+            "How was the customer identified?",
+            options=["manual", "phone_lookup", "qr", "pos_import"],
+            format_func=lambda v: {
+                "manual": "Manual (cashier/waiter confirmed)",
+                "phone_lookup": "Phone number lookup",
+                "qr": "QR/customer code",
+                "pos_import": "POS import",
+            }[v],
+            key="crm_match_method",
+        )
+        note = st.text_input("Note (optional)", key="crm_match_note", placeholder="e.g. confirmed by phone at checkout")
+        submitted = st.form_submit_button("Link receipt to customer", type="primary", disabled=not bool(receipt_options))
+    if submitted and receipt_options:
+        receipt_key = receipt_options.get(receipt_label)
+        customer_id = customer_options.get(customer_label)
+        receipt = next((r for r in receipts if r["receipt_key"] == receipt_key), None)
+        try:
+            result = store.match_transaction(
+                customer_id=int(customer_id),
+                receipt_key=str(receipt_key),
+                receipt_no=None if receipt is None else receipt.get("receipt_no"),
+                sale_date=None if receipt is None else receipt.get("sale_date"),
+                receipt_total=None if receipt is None else receipt.get("receipt_total"),
+                method=method,
+                attributed_by=user or "",
+                note=note,
+            )
+        except crm_lib.DuplicateAttributionError as exc:
+            st.error(str(exc))
+        except crm_lib.CrmValidationError as exc:
+            st.error(str(exc))
+        else:
+            if result.get("status") == "already_matched":
+                st.info("That receipt is already linked to this customer.")
+            else:
+                _set_flash(f"Receipt {receipt_key} linked to the selected customer.")
+                st.rerun()
+
+    with st.expander("Recent matched receipts", expanded=False):
+        if not attributions:
+            st.caption("No matched receipts yet.")
+        else:
+            rows = pd.DataFrame([
+                {
+                    "Date": a.get("sale_date") or "?",
+                    "Receipt": a.get("receipt_no") or a.get("receipt_key"),
+                    "Customer": a.get("customer_name") or "",
+                    "Phone": a.get("customer_phone") or "",
+                    "Total": _money(a.get("receipt_total") or 0),
+                    "Method": a.get("method") or "",
+                    "Linked at": a.get("attributed_at") or "",
+                }
+                for a in attributions[:50]
+            ])
+            st.dataframe(rows, hide_index=True, width="stretch")
+
+
 def render_customers_page(
     store,
     *,
@@ -581,6 +743,7 @@ def render_customers_page(
     user: str,
     restaurant: dict,
     public_base_url: str,
+    sales_df=None,
 ) -> None:
     """Logged-in Customers workspace with Starter/Growth gating."""
     ss = st.session_state
@@ -786,7 +949,9 @@ def render_customers_page(
                 )
             else:
                 with st.container(key="crm_passport"):
-                    _render_customer_detail(store, plan, selected, user)
+                    _render_customer_detail(store, plan, selected, user, sales_df=sales_df, attributions=store.list_transaction_attributions(customer_id=selected.get('id')))
+
+    _render_receipt_matching(store, plan=plan, user=user, sales_df=sales_df, customers=customers)
     # ---- Growth features --------------------------------------------------
     if not can_growth:
         _render_locked(

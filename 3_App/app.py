@@ -2290,12 +2290,14 @@ def render_customers():
                 navigate("Account")
         return
     store = get_store()
+    sales_df = ss.get("uploaded_df")
     render_customers_page(
         store,
         plan=ss.get("plan"),
         user=ss.get("user") or "",
         restaurant=store.get_restaurant(),
         public_base_url=public_base_url(),
+        sales_df=sales_df,
     )
 
 

@@ -506,3 +506,52 @@ def test_crm_ui_customers_page_tiers_and_manual_redeem(tmp_path, monkeypatch):
     markdown = "\n".join(m.value for m in at.markdown)
     assert "Enterprise automation" in markdown
     assert "Batch sends above are manual" in markdown
+
+def test_receipt_attribution_match_unmatch_and_coverage(tmp_path):
+    import pandas as pd
+    db = str(tmp_path / "attr.db")
+    store = SqliteStore(db, restaurant_id="rest_001", restaurant_name="Fraiche", restaurant_slug="fraiche")
+    c1 = store.register_customer(name="Ada", phone="08011111111", email="a@x.com", consent=True, today=date(2026, 5, 1))["customer"]
+    c2 = store.register_customer(name="Bola", phone="08022222222", email="b@x.com", consent=True, today=date(2026, 5, 1))["customer"]
+
+    sales = pd.DataFrame([
+        {"date": "2026-05-01", "receipt_key": "2026-05-01-1", "receipt": 1, "item_name": "Jollof", "qty": 1, "line_total": 5000},
+        {"date": "2026-05-01", "receipt_key": "2026-05-01-1", "receipt": 1, "item_name": "Drink", "qty": 2, "line_total": 2000},
+        {"date": "2026-05-02", "receipt_key": "2026-05-02-2", "receipt": 2, "item_name": "Rice", "qty": 1, "line_total": 3000},
+    ])
+    receipts = CRM.receipt_summaries(sales)
+    assert len(receipts) == 2
+
+    match = store.match_transaction(customer_id=c1["id"], receipt_key="2026-05-01-1", receipt_no="1", sale_date="2026-05-01", receipt_total=7000, method="phone_lookup", attributed_by="cashier")
+    assert match["status"] == "matched"
+
+    with pytest.raises(CRM.DuplicateAttributionError):
+        store.match_transaction(customer_id=c2["id"], receipt_key="2026-05-01-1", receipt_no="1", sale_date="2026-05-01", receipt_total=7000)
+
+    again = store.match_transaction(customer_id=c1["id"], receipt_key="2026-05-01-1", receipt_no="1", sale_date="2026-05-01", receipt_total=7000)
+    assert again["status"] == "already_matched"
+
+    attributions = store.list_transaction_attributions(status="matched")
+    cov = CRM.attribution_coverage(receipts, attributions)
+    assert cov["total_receipts"] == 2
+    assert cov["matched_receipts"] == 1
+    assert cov["unmatched_receipts"] == 1
+    assert cov["matched_sales"] == 7000.0
+
+    history = CRM.customer_purchase_history(sales, attributions, customer_id=c1["id"])
+    assert history["receipt_count"] == 1
+    assert history["total_spend"] == 7000.0
+    assert history["avg_ticket"] == 7000.0
+    assert history["last_visit"] == "2026-05-01"
+    assert history["top_items"][0]["item_name"] == "Jollof"
+
+    store.unmatch_transaction(int(match["attribution"]["id"]), note="mistake")
+    attributions_after = store.list_transaction_attributions(status="matched")
+    assert attributions_after == []
+    cov2 = CRM.attribution_coverage(receipts, store.list_transaction_attributions())
+    assert cov2["matched_receipts"] == 0
+
+    audit = store.customer_history(customer_id=c1["id"])
+    actions = [row["action"] for row in audit]
+    assert "transaction_matched" in actions
+    assert "transaction_unmatched" in actions

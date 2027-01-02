@@ -17,6 +17,8 @@ import json
 import re
 import secrets
 from datetime import date, datetime, timedelta
+
+import pandas as pd
 from typing import Any, Iterable, Mapping
 from urllib.parse import quote, urlencode
 
@@ -167,6 +169,16 @@ class DiscountStateError(DiscountError):
     def __init__(self, message: str, *, status: str | None = None):
         self.status = status
         super().__init__(message)
+
+class DuplicateAttributionError(CrmValidationError):
+    """Raised when a receipt is already matched to a different customer."""
+
+    def __init__(self, existing: Mapping[str, Any]):
+        self.existing = dict(existing)
+        name = self.existing.get('customer_name') or 'another customer'
+        key = self.existing.get('receipt_key') or 'receipt'
+        super().__init__(f"Receipt {key} is already matched to {name}. Unmatch it first.")
+
 
 
 # ---- Plan gating ---------------------------------------------------------
@@ -759,4 +771,128 @@ def build_outreach_csv(
         "bytes": buffer.getvalue().encode("utf-8-sig"),
         "rows": len(rows),
         "filename": filename,
+    }
+# ---- Transaction attribution (receipt -> customer) -------------------------
+
+def receipt_summaries(sales_df):
+    """Return one summary row per receipt from sales lines.
+
+    Uses receipt_key as the stable identity. No rows are invented or dropped;
+    this only aggregates already-loaded sales lines.
+    """
+    if sales_df is None or len(sales_df) == 0:
+        return []
+    df = sales_df
+    if "receipt_key" not in df.columns:
+        return []
+    work = df.copy()
+    work["receipt_key"] = work["receipt_key"].astype(str).str.strip()
+    work = work[work["receipt_key"] != ""]
+    if work.empty:
+        return []
+    if "line_total" not in work.columns:
+        work["line_total"] = 0.0
+    if "qty" not in work.columns:
+        work["qty"] = 0.0
+    grouped = work.groupby("receipt_key", dropna=False)
+    rows = []
+    for receipt_key, grp in grouped:
+        date_val = None
+        for col in ("date", "datetime"):
+            if col in grp.columns:
+                parsed = pd.to_datetime(grp[col], errors="coerce")
+                valid = parsed.dropna()
+                if not valid.empty:
+                    date_val = valid.iloc[0].date().isoformat()
+                    break
+        receipt_no = None
+        for col in ("receipt", "receipt_no"):
+            if col in grp.columns and not grp[col].isna().all():
+                receipt_no = str(grp[col].iloc[0])
+                break
+        total = float(pd.to_numeric(grp["line_total"], errors="coerce").fillna(0).sum())
+        items = int(len(grp))
+        qty = float(pd.to_numeric(grp["qty"], errors="coerce").fillna(0).sum())
+        rows.append({
+            "receipt_key": str(receipt_key),
+            "receipt_no": receipt_no or str(receipt_key),
+            "sale_date": date_val,
+            "receipt_total": total,
+            "line_count": items,
+            "qty": qty,
+        })
+    rows.sort(key=lambda r: (r.get("sale_date") or "", r.get("receipt_key") or ""), reverse=True)
+    return rows
+
+
+def attribution_coverage(receipts, attributions):
+    """Compute how much of visible receipts/sales are linked to customers."""
+    receipt_keys = {str(r.get("receipt_key") or "") for r in receipts if str(r.get("receipt_key") or "").strip()}
+    matched = [a for a in attributions if str(a.get("status")) == "matched" and str(a.get("receipt_key") or "") in receipt_keys]
+    matched_keys = {str(a.get("receipt_key") or "") for a in matched}
+    total_receipts = len(receipt_keys)
+    matched_receipts = len(matched_keys)
+    receipt_total = float(sum(float(r.get("receipt_total") or 0) for r in receipts))
+    matched_sales = float(sum(float(r.get("receipt_total") or 0) for r in receipts if str(r.get("receipt_key") or "") in matched_keys))
+    return {
+        "total_receipts": total_receipts,
+        "matched_receipts": matched_receipts,
+        "unmatched_receipts": max(total_receipts - matched_receipts, 0),
+        "receipt_coverage_pct": (matched_receipts / total_receipts) if total_receipts else 0.0,
+        "total_sales": receipt_total,
+        "matched_sales": matched_sales,
+        "sales_coverage_pct": (matched_sales / receipt_total) if receipt_total else 0.0,
+    }
+
+
+def customer_purchase_history(sales_df, attributions, *, customer_id):
+    """Return linked purchase history for one customer. No guessing/anonymous assignment."""
+    links = [a for a in attributions if int(a.get("customer_id") or 0) == int(customer_id) and str(a.get("status")) == "matched"]
+    keys = {str(a.get("receipt_key") or "") for a in links}
+    if sales_df is None or len(sales_df) == 0 or not keys:
+        return {
+            "receipts": [],
+            "receipt_count": 0,
+            "total_spend": 0.0,
+            "avg_ticket": None,
+            "last_visit": None,
+            "top_items": [],
+        }
+    work = sales_df.copy()
+    work["receipt_key"] = work["receipt_key"].astype(str).str.strip()
+    work = work[work["receipt_key"].isin(keys)]
+    if work.empty:
+        receipts = [{
+            "receipt_key": str(a.get("receipt_key") or ""),
+            "receipt_no": a.get("receipt_no") or a.get("receipt_key"),
+            "sale_date": a.get("sale_date"),
+            "receipt_total": float(a.get("receipt_total") or 0),
+            "line_count": 0,
+            "qty": 0.0,
+        } for a in links]
+        total = float(sum(r["receipt_total"] for r in receipts))
+        return {
+            "receipts": sorted(receipts, key=lambda r: (r.get("sale_date") or "", r.get("receipt_key") or ""), reverse=True),
+            "receipt_count": len(receipts),
+            "total_spend": total,
+            "avg_ticket": (total / len(receipts)) if receipts else None,
+            "last_visit": max((r.get("sale_date") for r in receipts if r.get("sale_date")), default=None),
+            "top_items": [],
+        }
+    summaries = [r for r in receipt_summaries(work) if r["receipt_key"] in keys]
+    total = float(sum(r["receipt_total"] for r in summaries))
+    top_items = []
+    if "item_name" in work.columns:
+        item_col = "line_total" if "line_total" in work.columns else "qty"
+        agg = (work.assign(_v=pd.to_numeric(work[item_col], errors="coerce").fillna(0))
+                 .groupby("item_name", dropna=False)["_v"].sum()
+                 .sort_values(ascending=False).head(5))
+        top_items = [{"item_name": str(k), "value": float(v)} for k, v in agg.items() if str(k).strip()]
+    return {
+        "receipts": summaries,
+        "receipt_count": len(summaries),
+        "total_spend": total,
+        "avg_ticket": (total / len(summaries)) if summaries else None,
+        "last_visit": max((r.get("sale_date") for r in summaries if r.get("sale_date")), default=None),
+        "top_items": top_items,
     }

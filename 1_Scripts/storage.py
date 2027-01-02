@@ -205,3 +205,36 @@ class Storage(ABC):
     @abstractmethod
     def list_message_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Return recent outreach attempts for this restaurant, newest first."""
+
+    @abstractmethod
+    def list_transaction_attributions(
+        self,
+        *,
+        status: str | None = None,
+        customer_id: int | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return receipt-to-customer attribution links for this restaurant."""
+
+    @abstractmethod
+    def get_transaction_attribution_for_receipt(self, receipt_key: str) -> dict[str, Any] | None:
+        """Return the active attribution for a receipt key, if any."""
+
+    @abstractmethod
+    def match_transaction(
+        self,
+        *,
+        customer_id: int,
+        receipt_key: str,
+        receipt_no: str | None = None,
+        sale_date: str | date | None = None,
+        receipt_total: float | None = None,
+        method: str = "manual",
+        attributed_by: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Link a receipt to a customer (one active match per receipt)."""
+
+    @abstractmethod
+    def unmatch_transaction(self, attribution_id: int, *, note: str = "") -> dict[str, Any]:
+        """Reverse an attribution link without deleting the audit record."""

@@ -321,6 +321,25 @@ class SqliteStore(Storage):
                     FOREIGN KEY (customer_id) REFERENCES customers(id)
                 );
 
+                CREATE TABLE IF NOT EXISTS transaction_attributions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    restaurant_id TEXT NOT NULL,
+                    customer_id INTEGER NOT NULL,
+                    receipt_key TEXT NOT NULL,
+                    receipt_no TEXT,
+                    sale_date TEXT,
+                    receipt_total REAL,
+                    method TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'matched'
+                        CHECK (status IN ('matched', 'unmatched', 'reversed')),
+                    note TEXT NOT NULL DEFAULT '',
+                    attributed_by TEXT NOT NULL DEFAULT '',
+                    attributed_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (restaurant_id) REFERENCES restaurant(id),
+                    FOREIGN KEY (customer_id) REFERENCES customers(id)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_menu_costs_restaurant
                     ON menu_costs (restaurant_id);
                 CREATE INDEX IF NOT EXISTS idx_cost_history_item
@@ -335,6 +354,13 @@ class SqliteStore(Storage):
                     ON customer_history (restaurant_id, customer_id);
                 CREATE INDEX IF NOT EXISTS idx_message_log_restaurant
                     ON message_log (restaurant_id, id);
+                CREATE INDEX IF NOT EXISTS idx_tx_attr_restaurant
+                    ON transaction_attributions (restaurant_id, status, attributed_at);
+                CREATE INDEX IF NOT EXISTS idx_tx_attr_customer
+                    ON transaction_attributions (restaurant_id, customer_id, status);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_attr_active_receipt
+                    ON transaction_attributions (restaurant_id, receipt_key)
+                    WHERE status = 'matched';
                 """
             )
             # Lightweight migration for databases created before the CRM layer.
@@ -1345,3 +1371,178 @@ class SqliteStore(Storage):
                 (self.restaurant_id, safe_limit),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    # ---- Transaction attribution (receipt -> customer) ------------------------
+
+    def _attribution_dict(self, row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["id"] = int(data["id"])
+        data["customer_id"] = int(data["customer_id"])
+        if data.get("receipt_total") is not None:
+            data["receipt_total"] = float(data["receipt_total"])
+        return data
+
+    def list_transaction_attributions(
+        self,
+        *,
+        status: str | None = None,
+        customer_id: int | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses = ["a.restaurant_id = ?"]
+        params: list[Any] = [self.restaurant_id]
+        if status:
+            clauses.append("a.status = ?")
+            params.append(str(status))
+        if customer_id is not None:
+            clauses.append("a.customer_id = ?")
+            params.append(int(customer_id))
+        sql = (
+            "SELECT a.*, c.name AS customer_name, c.phone AS customer_phone, c.phone_normalized AS customer_phone_normalized "
+            "FROM transaction_attributions a "
+            "JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id "
+            "WHERE " + " AND ".join(clauses) + " "
+            "ORDER BY a.attributed_at DESC, a.id DESC"
+        )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(max(1, min(int(limit), 5000)))
+        with self._connect() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [self._attribution_dict(row) for row in rows]
+
+    def get_transaction_attribution_for_receipt(self, receipt_key: str) -> dict[str, Any] | None:
+        key = str(receipt_key or "").strip()
+        if not key:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT a.*, c.name AS customer_name, c.phone AS customer_phone, c.phone_normalized AS customer_phone_normalized
+                   FROM transaction_attributions a
+                   JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id
+                   WHERE a.restaurant_id = ? AND a.receipt_key = ? AND a.status = 'matched'
+                   ORDER BY a.id DESC LIMIT 1""",
+                (self.restaurant_id, key),
+            ).fetchone()
+        return None if row is None else self._attribution_dict(row)
+
+    def match_transaction(
+        self,
+        *,
+        customer_id: int,
+        receipt_key: str,
+        receipt_no: str | None = None,
+        sale_date: str | date | None = None,
+        receipt_total: float | None = None,
+        method: str = "manual",
+        attributed_by: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        key = str(receipt_key or "").strip()
+        if not key:
+            raise crm_rules.CrmValidationError("Receipt key is required.")
+        method_norm = str(method or "manual").strip().lower() or "manual"
+        if method_norm not in {"manual", "phone_lookup", "qr", "pos_import"}:
+            raise crm_rules.CrmValidationError("Attribution method is invalid.")
+        now = _now()
+        sale_date_iso = _iso_date(sale_date) if sale_date is not None else None
+        total = _optional_float(receipt_total, field="Receipt total")
+        with self._connect() as conn:
+            customer = self._fetch_customer_conn(conn, int(customer_id))
+            if customer is None:
+                raise crm_rules.CrmValidationError("Customer was not found.")
+            existing = conn.execute(
+                """SELECT a.*, c.name AS customer_name, c.phone AS customer_phone
+                   FROM transaction_attributions a
+                   JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id
+                   WHERE a.restaurant_id = ? AND a.receipt_key = ? AND a.status = 'matched'
+                   LIMIT 1""",
+                (self.restaurant_id, key),
+            ).fetchone()
+            if existing is not None:
+                existing = self._attribution_dict(existing)
+                if int(existing["customer_id"]) == int(customer_id):
+                    return {"status": "already_matched", "attribution": existing, "customer": customer}
+                raise crm_rules.DuplicateAttributionError(existing)
+
+            cur = conn.execute(
+                """INSERT INTO transaction_attributions
+                   (restaurant_id, customer_id, receipt_key, receipt_no, sale_date, receipt_total,
+                    method, status, note, attributed_by, attributed_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'matched', ?, ?, ?, ?)""",
+                (
+                    self.restaurant_id,
+                    int(customer_id),
+                    key,
+                    None if receipt_no is None else str(receipt_no),
+                    sale_date_iso,
+                    total,
+                    method_norm,
+                    str(note or "").strip(),
+                    str(attributed_by or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+            attr_id = int(cur.lastrowid)
+            self._record_customer_history(
+                conn,
+                int(customer_id),
+                "transaction_matched",
+                None,
+                {
+                    "attribution_id": attr_id,
+                    "receipt_key": key,
+                    "receipt_no": None if receipt_no is None else str(receipt_no),
+                    "sale_date": sale_date_iso,
+                    "receipt_total": total,
+                    "method": method_norm,
+                },
+                changed_at=now,
+            )
+            row = conn.execute(
+                """SELECT a.*, c.name AS customer_name, c.phone AS customer_phone, c.phone_normalized AS customer_phone_normalized
+                   FROM transaction_attributions a
+                   JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id
+                   WHERE a.restaurant_id = ? AND a.id = ?""",
+                (self.restaurant_id, attr_id),
+            ).fetchone()
+        return {"status": "matched", "attribution": self._attribution_dict(row), "customer": customer}
+
+    def unmatch_transaction(self, attribution_id: int, *, note: str = "") -> dict[str, Any]:
+        now = _now()
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT a.*, c.name AS customer_name, c.phone AS customer_phone, c.phone_normalized AS customer_phone_normalized
+                   FROM transaction_attributions a
+                   JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id
+                   WHERE a.restaurant_id = ? AND a.id = ?""",
+                (self.restaurant_id, int(attribution_id)),
+            ).fetchone()
+            if row is None:
+                raise crm_rules.CrmValidationError("Attribution record was not found.")
+            attr = self._attribution_dict(row)
+            if attr["status"] != "matched":
+                return {"status": "already_unmatched", "attribution": attr}
+            conn.execute(
+                """UPDATE transaction_attributions
+                   SET status = 'reversed', note = ?, updated_at = ?
+                   WHERE restaurant_id = ? AND id = ?""",
+                (str(note or attr.get("note") or "").strip(), now, self.restaurant_id, int(attribution_id)),
+            )
+            self._record_customer_history(
+                conn,
+                int(attr["customer_id"]),
+                "transaction_unmatched",
+                {"attribution_id": int(attribution_id), "receipt_key": attr.get("receipt_key")},
+                {"attribution_id": int(attribution_id), "receipt_key": attr.get("receipt_key"), "note": str(note or "").strip()},
+                changed_at=now,
+            )
+            row2 = conn.execute(
+                """SELECT a.*, c.name AS customer_name, c.phone AS customer_phone, c.phone_normalized AS customer_phone_normalized
+                   FROM transaction_attributions a
+                   JOIN customers c ON c.id = a.customer_id AND c.restaurant_id = a.restaurant_id
+                   WHERE a.restaurant_id = ? AND a.id = ?""",
+                (self.restaurant_id, int(attribution_id)),
+            ).fetchone()
+        return {"status": "unmatched", "attribution": self._attribution_dict(row2)}
