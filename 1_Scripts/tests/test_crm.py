@@ -555,3 +555,46 @@ def test_receipt_attribution_match_unmatch_and_coverage(tmp_path):
     actions = [row["action"] for row in audit]
     assert "transaction_matched" in actions
     assert "transaction_unmatched" in actions
+
+def test_receipt_summaries_phone_suggestions_and_linked_segments(tmp_path):
+    import pandas as pd
+    db = str(tmp_path / "attr2.db")
+    store = SqliteStore(db, restaurant_id="rest_001", restaurant_name="Fraiche", restaurant_slug="fraiche")
+    c1 = store.register_customer(name="Ada", phone="08011111111", email="a@x.com", consent=True, today=date(2026, 5, 1))["customer"]
+    c2 = store.register_customer(name="Bola", phone="08022222222", email="b@x.com", consent=True, today=date(2026, 5, 1))["customer"]
+
+    sales = pd.DataFrame([
+        {"date": "2026-05-01", "receipt_key": "2026-05-01-1", "receipt": 1, "item_name": "Jollof", "qty": 1, "line_total": 5000, "customer_phone": "08011111111"},
+        {"date": "2026-05-01", "receipt_key": "2026-05-01-1", "receipt": 1, "item_name": "Drink", "qty": 2, "line_total": 2000, "customer_phone": "08011111111"},
+        {"date": "2026-05-02", "receipt_key": "2026-05-02-2", "receipt": 2, "item_name": "Rice", "qty": 1, "line_total": 3000, "customer_phone": "08022222222"},
+        {"date": "2026-05-03", "receipt_key": "2026-05-03-3", "receipt": 3, "item_name": "Soup", "qty": 1, "line_total": 4000, "customer_phone": "08099999999"},
+    ])
+
+    # 1b: stored receipt summaries
+    upload_id = store.record_upload("sales.csv", "hash", "2026-05-01", "2026-05-03")
+    n = store.replace_transactions(sales, upload_id=upload_id)
+    assert n == 4
+    summaries = store.list_receipt_summaries(limit=10)
+    assert len(summaries) == 3
+    assert summaries[0]["receipt_key"] == "2026-05-03-3"
+
+    # 2: phone suggestions (explicit, no guessing)
+    suggestions = CRM.suggest_receipt_matches_from_phone(sales, [c1, c2], existing_attributions=[])
+    assert suggestions["column"] == "customer_phone"
+    assert len(suggestions["suggestions"]) == 2
+    assert len(suggestions["unmatched"]) == 1  # 08099999999 no customer
+    assert {s["receipt_key"] for s in suggestions["suggestions"]} == {"2026-05-01-1", "2026-05-02-2"}
+
+    # apply one suggestion
+    s1 = [s for s in suggestions["suggestions"] if s["receipt_key"] == "2026-05-01-1"][0]
+    store.match_transaction(customer_id=s1["customer_id"], receipt_key=s1["receipt_key"], receipt_no=s1["receipt_no"], sale_date=s1["sale_date"], receipt_total=s1["receipt_total"], method="pos_import")
+
+    # 3: linked segments
+    attributions = store.list_transaction_attributions(status="matched")
+    enriched = CRM.enrich_customers_with_linked_metrics([c1, c2], sales, attributions)
+    repeat = CRM.segment_customers(enriched, "linked_repeat")
+    no_purchases = CRM.segment_customers(enriched, "linked_no_purchases")
+    high_spend = CRM.segment_customers(enriched, "linked_high_spend")
+    assert repeat == []  # only 1 linked visit
+    assert len(no_purchases) == 1 and no_purchases[0]["id"] == c2["id"]
+    assert len(high_spend) == 1 and high_spend[0]["id"] == c1["id"]

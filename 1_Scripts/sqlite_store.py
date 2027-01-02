@@ -827,6 +827,86 @@ class SqliteStore(Storage):
                 )
         return upload_id
 
+    def replace_transactions(self, sales_df: pd.DataFrame, *, upload_id: int | None = None) -> int:
+        """Replace stored sales transaction lines for this restaurant (current dataset).
+
+        Used so CRM receipt matching can show recent receipts even when the sales DF
+        is not in session (e.g. after restart). Data is tenant-scoped.
+        """
+        if sales_df is None or sales_df.empty:
+            with self._connect() as conn:
+                conn.execute("DELETE FROM transactions WHERE restaurant_id = ?", (self.restaurant_id,))
+            return 0
+        df = sales_df.copy()
+        # Minimal required columns
+        if "receipt_key" not in df.columns or "line_total" not in df.columns:
+            return 0
+        # Normalize columns
+        def col(name, default=None):
+            return df[name] if name in df.columns else default
+        rows = []
+        for _, r in df.iterrows():
+            rows.append((
+                self.restaurant_id,
+                upload_id,
+                _iso_date(r.get("date")) or str(r.get("date") or ""),
+                str(r.get("time") or ""),
+                int(r.get("receipt")) if pd.notna(r.get("receipt")) and str(r.get("receipt")).strip() != "" else None,
+                str(r.get("receipt_key") or "").strip(),
+                str(r.get("payment") or ""),
+                int(r.get("item_no")) if pd.notna(r.get("item_no")) and str(r.get("item_no")).strip() != "" else None,
+                str(r.get("item_name") or ""),
+                str(r.get("category") or ""),
+                str(r.get("dish") or ""),
+                str(r.get("size_code") or ""),
+                str(r.get("size_meaning") or ""),
+                float(r.get("qty") or 0),
+                float(r.get("unit_price") or 0),
+                float(r.get("line_total") or 0),
+                int(r.get("hour")) if pd.notna(r.get("hour")) and str(r.get("hour")).strip() != "" else None,
+                str(r.get("daypart") or ""),
+            ))
+        with self._connect() as conn:
+            conn.execute("DELETE FROM transactions WHERE restaurant_id = ?", (self.restaurant_id,))
+            conn.executemany(
+                """INSERT INTO transactions
+                   (restaurant_id, upload_id, sale_date, sale_time, receipt, receipt_key, payment, item_no,
+                    item_name, category, dish, size_code, size_meaning, qty, unit_price, line_total, hour, daypart)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+        return len(rows)
+
+    def list_receipt_summaries(self, limit: int = 500) -> list[dict[str, Any]]:
+        """Return recent receipt summaries from stored sales transactions."""
+        safe_limit = max(1, min(int(limit), 5000))
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT receipt_key,
+                          MAX(receipt) AS receipt_no,
+                          MAX(sale_date) AS sale_date,
+                          SUM(line_total) AS receipt_total,
+                          COUNT(*) AS line_count,
+                          SUM(qty) AS qty
+                   FROM transactions
+                   WHERE restaurant_id = ? AND receipt_key != ''
+                   GROUP BY receipt_key
+                   ORDER BY sale_date DESC, receipt_key DESC
+                   LIMIT ?""",
+                (self.restaurant_id, safe_limit),
+            ).fetchall()
+        out = []
+        for row in rows:
+            d = dict(row)
+            d["receipt_key"] = str(d.get("receipt_key") or "")
+            d["receipt_no"] = "" if d.get("receipt_no") is None else str(d.get("receipt_no"))
+            d["sale_date"] = d.get("sale_date") or None
+            d["receipt_total"] = float(d.get("receipt_total") or 0)
+            d["line_count"] = int(d.get("line_count") or 0)
+            d["qty"] = float(d.get("qty") or 0)
+            out.append(d)
+        return out
+
     def set_setting(self, key: str, value: str) -> None:
         with self._connect() as conn:
             conn.execute(

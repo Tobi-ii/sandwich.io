@@ -101,6 +101,14 @@ class Storage(ABC):
     ) -> int:
         """Store upload metadata, marking an earlier active same-period upload superseded."""
 
+    @abstractmethod
+    def replace_transactions(self, sales_df: pd.DataFrame, *, upload_id: int | None = None) -> int:
+        """Replace stored sales transaction lines for this restaurant (current dataset)."""
+
+    @abstractmethod
+    def list_receipt_summaries(self, limit: int = 500) -> list[dict[str, Any]]:
+        """Return recent receipt summaries from stored sales transactions."""
+
     # ---- Customer CRM (new product layer; every row scoped by restaurant_id) ----
 
     @abstractmethod

@@ -72,6 +72,13 @@ def build_restaurant_context(
     attribution_rows = list(attributions or [])
     receipts = crm_lib.receipt_summaries(df) if not df.empty else []
     coverage = crm_lib.attribution_coverage(receipts, attribution_rows)
+    linked_customers = [c for c in customer_rows if int(c.get("linked_receipt_count") or 0) > 0]
+    repeat_linked = [c for c in customer_rows if int(c.get("linked_receipt_count") or 0) >= 2]
+    top_linked = sorted(
+        [c for c in customer_rows if float(c.get("linked_total_spend") or 0) > 0],
+        key=lambda c: float(c.get("linked_total_spend") or 0),
+        reverse=True,
+    )[:3]
     crm = {
         "total_customers": len(customer_rows),
         "consented_customers": sum(1 for c in customer_rows if c.get("consent")),
@@ -83,6 +90,12 @@ def build_restaurant_context(
         "receipt_coverage_pct": float(coverage.get("receipt_coverage_pct") or 0.0),
         "matched_sales": float(coverage.get("matched_sales") or 0.0),
         "sales_coverage_pct": float(coverage.get("sales_coverage_pct") or 0.0),
+        "linked_customers": len(linked_customers),
+        "repeat_linked_customers": len(repeat_linked),
+        "top_linked_customers": [
+            {"name": c.get("name"), "spend": float(c.get("linked_total_spend") or 0), "visits": int(c.get("linked_receipt_count") or 0)}
+            for c in top_linked
+        ],
     }
 
     gate = {

@@ -1253,12 +1253,16 @@ def render_upload_flow():
                 ss.uploaded_ex = ex_store
                 ss.expenses = _expense_records(ex_store)
                 if report.summary:
-                    store.record_upload(
+                    upload_id = store.record_upload(
                         ss.name or "upload.csv",
                         ss.fhash or "",
                         report.summary.get("first"),
                         report.summary.get("last"),
                     )
+                    try:
+                        store.replace_transactions(df_with_costs, upload_id=upload_id)
+                    except Exception:
+                        pass
                 if not ss.begun and ss.get("step", 0) < 1:
                     ss.step = 1
     step = ss.get("step", 1)
@@ -1922,6 +1926,7 @@ def render_upload_flow():
 
 
 def _ask_sandwich_context(sales_df, expenses_df, ctx):
+    import crm as crm_lib
     store = get_store()
     try:
         customers = store.list_customers()
@@ -1931,6 +1936,22 @@ def _ask_sandwich_context(sales_df, expenses_df, ctx):
         attributions = store.list_transaction_attributions(status="matched")
     except Exception:
         attributions = []
+    try:
+        receipts_for_metrics = crm_lib.receipt_summaries(sales_df)
+        if not receipts_for_metrics:
+            receipts_for_metrics = store.list_receipt_summaries(limit=5000)
+        rdf = pd.DataFrame(receipts_for_metrics)
+        if not rdf.empty and "receipt_key" in rdf.columns:
+            sales_for_metrics = rdf.rename(columns={"receipt_total": "line_total"})
+            if "item_name" not in sales_for_metrics.columns:
+                sales_for_metrics["item_name"] = "Receipt"
+            if "qty" not in sales_for_metrics.columns:
+                sales_for_metrics["qty"] = 1
+        else:
+            sales_for_metrics = sales_df
+        customers = crm_lib.enrich_customers_with_linked_metrics(customers, sales_for_metrics, attributions)
+    except Exception:
+        pass
     return build_restaurant_context(
         restaurant=store.get_restaurant(),
         plan=ss.get("plan"),

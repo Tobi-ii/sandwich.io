@@ -68,10 +68,12 @@ def _customer_frame(
             "Name": customer.get("name") or "",
             "Phone": customer.get("phone") or "",
             "Email": customer.get("email") or "",
-            "Birthday": customer.get("birthday") or "—",
+            "Birthday": customer.get("birthday") or "?",
             "Consent": "Yes" if customer.get("consent") else "No",
-            "Discount code": customer.get("discount_code") or "—",
-            "Discount status": (customer.get("discount_status") or "—").title(),
+            "Discount code": customer.get("discount_code") or "?",
+            "Discount status": (customer.get("discount_status") or "?").title(),
+            "Linked visits": int(customer.get("linked_receipt_count") or 0),
+            "Linked spend": _money(customer.get("linked_total_spend") or 0),
         }
         if include_notes_tags:
             row["Notes"] = customer.get("notes") or ""
@@ -79,7 +81,7 @@ def _customer_frame(
         rows.append(row)
     columns = [
         "Name", "Phone", "Email", "Birthday", "Consent",
-        "Discount code", "Discount status",
+        "Discount code", "Discount status", "Linked visits", "Linked spend",
     ]
     if include_notes_tags:
         columns.extend(["Notes", "Tags"])
@@ -636,6 +638,13 @@ def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, cu
         "(phone/name lookup). Anonymous sales remain anonymous."
     )
     receipts = crm_lib.receipt_summaries(sales_df)
+    source = "session"
+    if not receipts:
+        try:
+            receipts = store.list_receipt_summaries(limit=500)
+            source = "stored"
+        except Exception:
+            receipts = []
     attributions = store.list_transaction_attributions(status="matched")
     coverage = crm_lib.attribution_coverage(receipts, attributions)
 
@@ -644,6 +653,8 @@ def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, cu
     k2.metric("Linked receipts", str(coverage["matched_receipts"] if receipts else len(attributions)))
     k3.metric("Receipt coverage", f"{coverage['receipt_coverage_pct']:.0%}" if receipts else "?")
     k4.metric("Sales coverage", f"{coverage['sales_coverage_pct']:.0%}" if receipts else "?")
+    if source == "stored" and receipts:
+        st.caption("Showing receipts from the last stored upload (session sales are not loaded).") 
     if not receipts and attributions:
         st.caption("Sales receipts are not loaded in this session, but linked receipt records exist for this restaurant.")
 
@@ -778,6 +789,57 @@ def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, cu
                             _set_flash(f"Receipt {key} linked to the selected customer.")
                             st.rerun()
 
+    # Auto-suggest from trusted customer phone column (explicit, no guessing)
+    if sales_df is not None and len(sales_df) > 0:
+        suggestion_pack = crm_lib.suggest_receipt_matches_from_phone(sales_df, customers, existing_attributions=attributions)
+        if suggestion_pack.get("column"):
+            with st.expander(f"Auto-suggest from phone column ({suggestion_pack['column']})", expanded=bool(suggestion_pack.get("suggestions"))):
+                st.caption(
+                    "Explicit mapping only: suggestions appear when a receipt's phone matches exactly one known customer. "
+                    "No guessing. Review before linking."
+                )
+                s1, s2, s3 = st.columns(3)
+                s1.metric("Ready to link", str(len(suggestion_pack.get("suggestions") or [])))
+                s2.metric("Needs review", str(len(suggestion_pack.get("ambiguous") or [])))
+                s3.metric("No customer match", str(len(suggestion_pack.get("unmatched") or [])))
+                suggestions = suggestion_pack.get("suggestions") or []
+                if suggestions:
+                    preview = pd.DataFrame([
+                        {
+                            "Date": s.get("sale_date") or "?",
+                            "Receipt": s.get("receipt_no") or s.get("receipt_key"),
+                            "Customer": s.get("customer_name") or "",
+                            "Phone": s.get("phone") or "",
+                            "Total": _money(s.get("receipt_total") or 0),
+                        } for s in suggestions[:50]
+                    ])
+                    st.dataframe(preview, hide_index=True, width="stretch")
+                    if st.button(f"Link {min(len(suggestions), 200)} suggested receipts", key="crm_apply_phone_suggestions"):
+                        linked = 0
+                        errors = []
+                        for s in suggestions[:200]:
+                            try:
+                                result = store.match_transaction(
+                                    customer_id=int(s["customer_id"]),
+                                    receipt_key=str(s["receipt_key"]),
+                                    receipt_no=s.get("receipt_no"),
+                                    sale_date=s.get("sale_date"),
+                                    receipt_total=s.get("receipt_total"),
+                                    method="pos_import",
+                                    attributed_by=user or "",
+                                    note=f"Auto-suggested from column {suggestion_pack.get('column')}",
+                                )
+                                if result.get("status") in {"matched", "already_matched"}:
+                                    linked += 1
+                            except Exception as exc:
+                                errors.append(str(exc))
+                        if errors:
+                            st.warning(f"Linked {linked} receipts. {len(errors)} could not be linked (e.g. already linked).")
+                        _set_flash(f"Linked {linked} receipt(s) from phone-column suggestions.")
+                        st.rerun()
+                else:
+                    st.caption("No unambiguous new matches found.")
+
     with st.expander("Recent matched receipts", expanded=False):
         if not attributions:
             st.caption("No matched receipts yet.")
@@ -818,6 +880,26 @@ def render_customers_page(
         ss["crm_loaded_once"] = True
     else:
         customers = store.list_customers()
+    try:
+        attributions = store.list_transaction_attributions(status="matched")
+    except Exception:
+        attributions = []
+    receipts_for_metrics = crm_lib.receipt_summaries(sales_df)
+    if not receipts_for_metrics:
+        try:
+            receipts_for_metrics = store.list_receipt_summaries(limit=5000)
+        except Exception:
+            receipts_for_metrics = []
+    receipts_df_for_metrics = pd.DataFrame(receipts_for_metrics)
+    if not receipts_df_for_metrics.empty and "receipt_key" in receipts_df_for_metrics.columns:
+        sales_for_metrics = receipts_df_for_metrics.rename(columns={"receipt_total": "line_total"})
+        if "item_name" not in sales_for_metrics.columns:
+            sales_for_metrics["item_name"] = "Receipt"
+        if "qty" not in sales_for_metrics.columns:
+            sales_for_metrics["qty"] = 1
+    else:
+        sales_for_metrics = sales_df
+    customers = crm_lib.enrich_customers_with_linked_metrics(customers, sales_for_metrics, attributions)
     tier = crm_lib.plan_tier(plan)
     can_growth = crm_lib.feature_enabled(plan, "birthdays")
 

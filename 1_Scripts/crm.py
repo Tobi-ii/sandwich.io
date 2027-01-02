@@ -503,6 +503,9 @@ def segment_definitions() -> list[tuple[str, str]]:
         ("new_30d", "New in last 30 days"),
         ("consented", "Marketing consented"),
         ("missing_birthday", "No birthday on file"),
+        ("linked_repeat", "Linked repeat customers (2+ visits)"),
+        ("linked_high_spend", "Top linked spenders"),
+        ("linked_no_purchases", "No linked purchases yet"),
     ]
 
 
@@ -557,6 +560,16 @@ def segment_customers(
         return [person for person in people if bool(person.get("consent"))]
     if key == "missing_birthday":
         return [person for person in people if not str(person.get("birthday") or "").strip()]
+    if key == "linked_repeat":
+        return [person for person in people if int(person.get("linked_receipt_count") or 0) >= 2]
+    if key == "linked_high_spend":
+        ranked = [person for person in people if float(person.get("linked_total_spend") or 0) > 0]
+        ranked.sort(key=lambda person: float(person.get("linked_total_spend") or 0), reverse=True)
+        # top 20% (at least 1 when any linked spend exists)
+        top_n = max(1, int(len(ranked) * 0.2)) if ranked else 0
+        return ranked[:top_n]
+    if key == "linked_no_purchases":
+        return [person for person in people if int(person.get("linked_receipt_count") or 0) == 0]
     if key.startswith("tag:"):
         wanted = key.split(":", 1)[1].strip().casefold()
         return [
@@ -564,6 +577,39 @@ def segment_customers(
             if any(tag.casefold() == wanted for tag in normalize_tags(person.get("tags")))
         ]
     return []
+
+
+def enrich_customers_with_linked_metrics(customers, sales_df, attributions):
+    """Attach linked receipt metrics to customer dicts (non-destructive copies)."""
+    attrs = [a for a in (attributions or []) if str(a.get("status")) == "matched"]
+    by_customer = {}
+    for a in attrs:
+        cid = int(a.get("customer_id") or 0)
+        by_customer.setdefault(cid, []).append(a)
+
+    # Build receipt totals from sales when available; fall back to attribution snapshot.
+    receipt_totals = {}
+    for r in receipt_summaries(sales_df):
+        receipt_totals[str(r.get("receipt_key") or "")] = float(r.get("receipt_total") or 0)
+
+    enriched = []
+    for c in customers or []:
+        row = dict(c)
+        cid = int(row.get("id") or 0)
+        links = by_customer.get(cid, [])
+        total = 0.0
+        last_visit = None
+        for link in links:
+            rk = str(link.get("receipt_key") or "")
+            total += receipt_totals.get(rk, float(link.get("receipt_total") or 0))
+            d = str(link.get("sale_date") or "").strip() or None
+            if d and (last_visit is None or d > last_visit):
+                last_visit = d
+        row["linked_receipt_count"] = len(links)
+        row["linked_total_spend"] = total
+        row["linked_last_visit"] = last_visit
+        enriched.append(row)
+    return enriched
 
 
 # ---- Templates and CSV ---------------------------------------------------
@@ -895,4 +941,93 @@ def customer_purchase_history(sales_df, attributions, *, customer_id):
         "avg_ticket": (total / len(summaries)) if summaries else None,
         "last_visit": max((r.get("sale_date") for r in summaries if r.get("sale_date")), default=None),
         "top_items": top_items,
+    }
+
+
+PHONE_COLUMN_CANDIDATES = ("customer_phone", "phone", "customer_phone_number", "mobile", "phone_number")
+
+
+def detect_customer_phone_column(sales_df) -> str | None:
+    if sales_df is None or len(sales_df) == 0:
+        return None
+    cols = {str(c).strip().lower(): c for c in sales_df.columns}
+    for candidate in PHONE_COLUMN_CANDIDATES:
+        if candidate in cols:
+            return str(cols[candidate])
+    return None
+
+
+def suggest_receipt_matches_from_phone(sales_df, customers, *, existing_attributions=None):
+    """Return explicit auto-match suggestions from a trusted phone column.
+
+    No guessing: only suggests when a receipt phone normalizes and maps to exactly
+    one known customer. Ambiguous/no-match rows are reported for review.
+    """
+    col = detect_customer_phone_column(sales_df)
+    if not col or sales_df is None or len(sales_df) == 0:
+        return {"column": col, "suggestions": [], "ambiguous": [], "unmatched": [], "already_linked": 0}
+
+    existing = existing_attributions or []
+    linked_keys = {str(a.get("receipt_key") or "") for a in existing if str(a.get("status")) == "matched"}
+
+    phone_map = {}
+    for c in customers or []:
+        norm = str(c.get("phone_normalized") or "").strip()
+        if not norm:
+            try:
+                norm = normalize_phone(c.get("phone") or "")
+            except Exception:
+                norm = ""
+        if norm:
+            phone_map.setdefault(norm, []).append(c)
+
+    summaries = {r["receipt_key"]: r for r in receipt_summaries(sales_df)}
+    work = sales_df[["receipt_key", col]].copy()
+    work["receipt_key"] = work["receipt_key"].astype(str).str.strip()
+    work[col] = work[col].astype(str).str.strip()
+    work = work[(work["receipt_key"] != "") & (work[col] != "") & (work[col].str.lower() != "nan")]
+
+    suggestions = []
+    ambiguous = []
+    unmatched = []
+    already = 0
+    seen_keys = set()
+    for _, row in work.iterrows():
+        rk = str(row["receipt_key"])
+        if rk in seen_keys:
+            continue
+        seen_keys.add(rk)
+        if rk in linked_keys:
+            already += 1
+            continue
+        raw_phone = str(row[col])
+        try:
+            norm = normalize_phone(raw_phone)
+        except Exception:
+            ambiguous.append({"receipt_key": rk, "phone": raw_phone, "reason": "invalid_phone"})
+            continue
+        matches = phone_map.get(norm, [])
+        summary = summaries.get(rk, {"receipt_key": rk, "receipt_no": rk, "sale_date": None, "receipt_total": 0.0, "line_count": 0, "qty": 0.0})
+        if len(matches) == 1:
+            c = matches[0]
+            suggestions.append({
+                "receipt_key": rk,
+                "receipt_no": summary.get("receipt_no"),
+                "sale_date": summary.get("sale_date"),
+                "receipt_total": summary.get("receipt_total"),
+                "customer_id": c.get("id"),
+                "customer_name": c.get("name"),
+                "phone": c.get("phone"),
+                "phone_normalized": norm,
+            })
+        elif len(matches) > 1:
+            ambiguous.append({"receipt_key": rk, "phone": raw_phone, "reason": "multiple_customers"})
+        else:
+            unmatched.append({"receipt_key": rk, "phone": raw_phone, "reason": "no_customer_match"})
+    return {
+        "column": col,
+        "suggestions": suggestions,
+        "ambiguous": ambiguous,
+        "unmatched": unmatched,
+        "already_linked": already,
     }
