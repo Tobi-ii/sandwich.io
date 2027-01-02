@@ -1094,12 +1094,13 @@ def _render_dashboard_body(df, ex, demo=False):
         selected = "Overview"
         ss["dash_page"] = selected
 
-    nav_items = [(name, name, False) for name in builtins] + [(p["id"], p["name"], True) for p in custom_pages]
-    # render tab row as compact menu bar
+    builtin_items = [(name, name, False) for name in builtins]
+    custom_items = [(p["id"], p["name"], True) for p in custom_pages]
+    # render tab row as compact menu bar (built-ins stay stable; custom pages get their own row)
     with st.container(key="dashboard_page_menu"):
-        widths = [1] * len(nav_items) + [0.38]
+        widths = [1] * len(builtin_items) + [0.38]
         cols = st.columns(widths, gap="small")
-        for i, (page_id, label, is_custom) in enumerate(nav_items):
+        for i, (page_id, label, is_custom) in enumerate(builtin_items):
             with cols[i]:
                 active = selected == page_id
                 key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
@@ -1114,6 +1115,25 @@ def _render_dashboard_body(df, ex, demo=False):
                 _save_custom_chart_pages(custom_pages)
                 ss["dash_page"] = new_page["id"]
                 st.rerun()
+
+    if custom_items:
+        st.markdown('<div class="custom-pages-label">Custom chart pages</div>', unsafe_allow_html=True)
+        with st.container(key="dashboard_custom_page_menu"):
+            # Wrap into rows of up to 5 to avoid squishing.
+            for row_start in range(0, len(custom_items), 5):
+                row = custom_items[row_start:row_start + 5]
+                slots = row + [None] * (5 - len(row))
+                cols = st.columns(5, gap="small")
+                for i, item in enumerate(slots):
+                    with cols[i]:
+                        if item is None:
+                            continue
+                        page_id, label, is_custom = item
+                        active = selected == page_id
+                        key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
+                        if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
+                            ss["dash_page"] = page_id
+                            st.rerun()
 
     st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
 
