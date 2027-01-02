@@ -2448,8 +2448,14 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         [class*="st-key-dash_tab_"] button p,
         [class*="st-key-dash_tab_"] button span,
         .st-key-dash_add_chart_page button,
-        .st-key-dash_add_chart_page button p {{
+        .st-key-dash_add_chart_page button p,
+        .st-key-dash_add_chart_page button span {{
           color: {preset['text']} !important;
+        }}
+        [class*="st-key-dash_tab_"] button,
+        .st-key-dash_add_chart_page button {{
+          background: {preset['surface']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
         }}
         [class*="st-key-dash_tab_"] button[kind="primary"],
         [class*="st-key-dash_tab_"] button[data-testid="stBaseButton-primary"],
