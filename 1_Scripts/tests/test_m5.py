@@ -206,11 +206,22 @@ def test_5_2_ui_screen_and_pdf_values_match(tmp_path, monkeypatch, sales2024, ex
     at.session_state["begun"] = True
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    markdown = "\n".join(m.value for m in at.markdown)
-    labels = [b.label for b in at.get("download_button")]
-    assert "Download six-page PDF" in labels
-    assert "Download sales CSV" in labels
-    assert labels.count("Download ranked menu CSV") >= 2  # Overview + Menu pages
+
+    # Dashboard renders one selected page at a time (button nav + custom chart pages).
+    page_markdown = {}
+    page_labels = {}
+    for page_name in EXPECTED_PAGES:
+        at.session_state["dash_page"] = page_name
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        page_markdown[page_name] = "\n".join(m.value for m in at.markdown)
+        page_labels[page_name] = [b.label for b in at.get("download_button")]
+
+    overview_labels = page_labels["Overview"]
+    assert "Download six-page PDF" in overview_labels
+    assert "Download sales CSV" in overview_labels
+    assert "Download ranked menu CSV" in overview_labels
+    assert "Download ranked menu CSV" in page_labels["Menu"]
 
     m, snapshots = _build_snapshots(sales2024, expenses2024, None)
     pdf = R.build_report_pdf(
@@ -223,6 +234,7 @@ def test_5_2_ui_screen_and_pdf_values_match(tmp_path, monkeypatch, sales2024, ex
     pages = _pdf_pages(pdf)
     for page_name, text in zip(EXPECTED_PAGES, pages):
         flat = _norm(text)
+        markdown = page_markdown[page_name]
         for card in R.page_kpi_cards(page_name, snapshots[page_name], m, None):
             value = _norm(str(card["value"]))
             assert value in _norm(markdown), (page_name, card["label"], value)

@@ -237,14 +237,37 @@ def test_4_1_ui_renders_all_six_pages_on_2024_data(tmp_path, monkeypatch, sales2
     at.run()
 
     assert not at.exception, [e.value for e in at.exception]
-    assert [t.label for t in at.tabs] == list(EXPECTED_PAGES)
-    markdown = "\n".join(m.value for m in at.markdown)
-    for question in QUESTION_TEXTS.values():
-        assert f'<div class="page-question">{question}</div>' in markdown
+    # Button-based dashboard nav (built-in pages + '+' custom chart page).
+    nav_labels = [b.label for b in at.button if b.label in list(EXPECTED_PAGES) or b.label == "+"]
+    # top nav may also include 'Customers'; assert dashboard page sequence exists.
+    assert "+" in nav_labels
+    # find the contiguous expected-pages sequence
+    seq = [l for l in nav_labels if l in EXPECTED_PAGES or l == "+"]
+    # remove a leading top-nav Customers if it appears before Overview
+    if seq and seq[0] == "Customers" and "Overview" in seq:
+        seq = seq[1:]
+    assert seq[:6] == list(EXPECTED_PAGES)
+
+    all_markdown = []
+    all_captions = []
+    plot_count = 0
+    download_labels = []
+    for page_name in EXPECTED_PAGES:
+        at.session_state["dash_page"] = page_name
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        page_md = "\n".join(m.value for m in at.markdown)
+        all_markdown.append(page_md)
+        all_captions.extend(c.value for c in at.caption)
+        plot_count += len(at.get("plotly_chart"))
+        download_labels.extend(b.label for b in at.get("download_button"))
+        assert f'<div class="page-question">{QUESTION_TEXTS[page_name]}</div>' in page_md
+
+    markdown = "\n".join(all_markdown)
     # All six pages produced charts or tables (gated Net profit is an empty-state card).
-    assert len(at.get("plotly_chart")) >= 15
-    assert any("Download ranked menu CSV" == b.label for b in at.get("download_button"))
-    joined_captions = " ".join(c.value for c in at.caption)
+    assert plot_count >= 15
+    assert "Download ranked menu CSV" in download_labels
+    joined_captions = " ".join(all_captions)
     assert "Locked until cost coverage reaches 95.00%." in joined_captions
     assert "Gated cells below 95.00% cost coverage render as \u2014." in joined_captions
     # Same Revenue measure appears on Overview, Sales and Profitability with the same value.
@@ -390,7 +413,16 @@ def test_4_5_ui_zero_row_filter_shows_explanation(tmp_path, monkeypatch):
             break
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    assert len(at.get("plotly_chart")) >= 15
+    # Dashboard renders one selected page at a time.
+    total_plots = 0
+    for page_name in EXPECTED_PAGES:
+        at.session_state["dash_page"] = page_name
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        total_plots += len(at.get("plotly_chart"))
+    assert total_plots >= 15
+    at.session_state["dash_page"] = "Overview"
+    at.run()
 
     # Demo data has no Cash+Morning+Drinks Monday rows: zero-row combination.
     at.multiselect(key="sel_Categories").select("Drinks")
@@ -410,7 +442,16 @@ def test_4_5_ui_zero_row_filter_shows_explanation(tmp_path, monkeypatch):
             break
     at.run()
     assert not at.exception, [e.value for e in at.exception]
-    assert len(at.get("plotly_chart")) >= 15
+    # Dashboard renders one selected page at a time.
+    total_plots = 0
+    for page_name in EXPECTED_PAGES:
+        at.session_state["dash_page"] = page_name
+        at.run()
+        assert not at.exception, [e.value for e in at.exception]
+        total_plots += len(at.get("plotly_chart"))
+    assert total_plots >= 15
+    at.session_state["dash_page"] = "Overview"
+    at.run()
 
 
 def test_4_6_warm_page_build_and_filter_change_under_one_second(

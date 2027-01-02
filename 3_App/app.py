@@ -54,7 +54,8 @@ from crm_views import render_customers_page, render_public_join
 from ai_context import build_restaurant_context
 from ai_assistant import answer_question
 import currency as currency_lib
-from chart_builder import render_chart_builder
+from chart_builder import render_chart_builder, _COMPONENT, _ensure_columns, _aggregate, METRICS
+import plotly.express as px
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
@@ -1085,26 +1086,125 @@ def _render_dashboard_body(df, ex, demo=False):
         page: build_page_data(page, fdf, ex, ctx, measures=m)
         for page in ("Overview", "Sales", "Menu", "Customers", "Operations", "Profitability")
     }
-    tabs = st.tabs(["Overview", "Sales", "Menu", "Customers", "Operations", "Profitability"])
-    with tabs[0]:
-        _render_overview_page(fdf, ex, ctx, m, data=snapshots["Overview"],
-                              snapshots=snapshots, demo=demo)
-    with tabs[1]:
-        _render_sales_page(fdf, ex, ctx, m, data=snapshots["Sales"])
-    with tabs[2]:
-        _render_menu_page(fdf, ex, ctx, m, data=snapshots["Menu"], demo=demo)
-    with tabs[3]:
-        _render_customers_page(fdf, ex, ctx, m, data=snapshots["Customers"])
-    with tabs[4]:
-        _render_operations_page(fdf, ex, ctx, m, data=snapshots["Operations"])
-    with tabs[5]:
-        _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
+    builtins = ["Overview", "Sales", "Menu", "Customers", "Operations", "Profitability"]
+    custom_pages = _load_custom_chart_pages()
+    selected = ss.get("dash_page", "Overview")
+    valid_ids = set(builtins) | {p["id"] for p in custom_pages}
+    if selected not in valid_ids:
+        selected = "Overview"
+        ss["dash_page"] = selected
 
-    try:
-        _chart_store = get_store()
-    except Exception:
-        _chart_store = None
-    render_chart_builder(fdf, store=_chart_store)
+    nav_items = [(name, name, False) for name in builtins] + [(p["id"], p["name"], True) for p in custom_pages]
+    # render tab row
+    cols = st.columns(len(nav_items) + 1, gap="small")
+    for i, (page_id, label, is_custom) in enumerate(nav_items):
+        with cols[i]:
+            active = selected == page_id
+            key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
+            if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
+                ss["dash_page"] = page_id
+                st.rerun()
+    with cols[-1]:
+        if st.button("+", key="dash_add_chart_page", width="stretch", help="Add custom chart page"):
+            n = len(custom_pages) + 1
+            new_page = {"id": f"custom_{int(pd.Timestamp.utcnow().timestamp())}_{n}", "name": f"Custom {n}", "state": {"x": "month", "y": "revenue", "group": "", "chartType": "bar", "agg": "sum"}}
+            custom_pages = custom_pages + [new_page]
+            _save_custom_chart_pages(custom_pages)
+            ss["dash_page"] = new_page["id"]
+            st.rerun()
+
+    st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
+
+    if selected == "Overview":
+        _render_overview_page(fdf, ex, ctx, m, data=snapshots["Overview"], snapshots=snapshots, demo=demo)
+    elif selected == "Sales":
+        _render_sales_page(fdf, ex, ctx, m, data=snapshots["Sales"])
+    elif selected == "Menu":
+        _render_menu_page(fdf, ex, ctx, m, data=snapshots["Menu"], demo=demo)
+    elif selected == "Customers":
+        _render_customers_page(fdf, ex, ctx, m, data=snapshots["Customers"])
+    elif selected == "Operations":
+        _render_operations_page(fdf, ex, ctx, m, data=snapshots["Operations"])
+    elif selected == "Profitability":
+        _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
+    else:
+        page = next((p for p in custom_pages if p["id"] == selected), None)
+        if page is None:
+            ss["dash_page"] = "Overview"
+            st.rerun()
+        # custom chart page controls
+        h1, h2, h3 = st.columns([2.2, 0.8, 0.8], vertical_alignment="end")
+        with h1:
+            new_name = st.text_input("Chart page name", value=page.get("name", "Custom chart"), key=f"chart_name_{page['id']}")
+        with h2:
+            if st.button("Save page", key=f"save_chart_page_{page['id']}", width="stretch"):
+                page["name"] = new_name.strip() or page["name"]
+                page["state"] = ss.get(f"chart_state_{page['id']}", page.get("state") or {})
+                _save_custom_chart_pages([page if p["id"] == page["id"] else p for p in custom_pages])
+                st.success("Chart page saved.")
+        with h3:
+            if st.button("Delete page", key=f"delete_chart_page_{page['id']}", width="stretch"):
+                remaining = [p for p in custom_pages if p["id"] != page["id"]]
+                _save_custom_chart_pages(remaining)
+                ss["dash_page"] = "Overview"
+                st.rerun()
+        if new_name != page.get("name"):
+            page["name"] = new_name
+            ss["custom_chart_pages"] = [page if p["id"] == page["id"] else p for p in custom_pages]
+
+        st.caption("Drag fields from Sales / Profit / Menu / Time / Customers into slots. This chart updates automatically.")
+        state = _COMPONENT(
+            state=page.get("state") or {"x":"month","y":"revenue","group":"","chartType":"bar","agg":"sum"},
+            key=f"chart_builder_{page['id']}",
+            default=page.get("state") or {"x":"month","y":"revenue","group":"","chartType":"bar","agg":"sum"},
+            height=430,
+        )
+        if isinstance(state, dict):
+            ss[f"chart_state_{page['id']}"] = {**{"x":"month","y":"revenue","group":"","chartType":"bar","agg":"sum"}, **state}
+            page["state"] = ss[f"chart_state_{page['id']}"]
+            ss["custom_chart_pages"] = [page if p["id"] == page["id"] else p for p in custom_pages]
+        # render chart from state
+        from chart_builder import _ensure_columns, _aggregate, METRICS
+        work = _ensure_columns(fdf)
+        stt = page.get("state") or {}
+        x = stt.get("x") or "month"
+        y = stt.get("y") or "revenue"
+        group = stt.get("group") or ""
+        agg = stt.get("agg") or "sum"
+        chart_type = stt.get("chartType") or "bar"
+        if y == "net_profit":
+            st.warning("Net profit is only shown as a gated total (not by line/category slice). Pick Gross profit, Revenue, or COGS.")
+        elif x not in work.columns:
+            st.info(f"Field '{x}' is not available in this dataset.")
+        else:
+            data = _aggregate(work, x, y, group, agg)
+            if data.empty:
+                st.info("No data for the selected chart setup.")
+            else:
+                y_label = METRICS.get(y, (y, "number"))[0]
+                money = METRICS.get(y, ("", ""))[1] == "money"
+                symbol = currency_lib.currency_symbol()
+                data = data.sort_values(by=y_label, ascending=False)
+                if chart_type == "table":
+                    show = data.copy()
+                    if money:
+                        show[y_label] = show[y_label].map(lambda v: currency_lib.format_money(v))
+                    st.dataframe(show, width="stretch", hide_index=True)
+                else:
+                    if chart_type == "pie":
+                        fig = px.pie(data, names=x, values=y_label)
+                    elif chart_type == "line":
+                        fig = px.line(data, x=x, y=y_label, color=group or None, markers=True)
+                    elif chart_type == "area":
+                        fig = px.area(data, x=x, y=y_label, color=group or None)
+                    else:
+                        fig = px.bar(data, x=x, y=y_label, color=group or None, barmode="group" if group else "relative")
+                    if money:
+                        fig.update_yaxes(tickprefix=symbol)
+                        fig.update_traces(hovertemplate=f"%{{x}}<br>{y_label}: {symbol}%{{y:,.0f}}<extra></extra>")
+                    fig.update_layout(margin=dict(l=10, r=10, t=10, b=10), legend_title_text="")
+                    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
     render_ask_sandwich(sales_df=fdf, expenses_df=ex, ctx=ctx)
 
 
@@ -1923,6 +2023,39 @@ def render_upload_flow():
             ss.begun = True
             ss.dashboard_loader = True
             st.rerun()
+
+
+def _load_custom_chart_pages():
+    if "custom_chart_pages" in ss:
+        return ss["custom_chart_pages"]
+    pages = []
+    try:
+        store = get_store()
+        raw = store.get_setting("custom_chart_pages", "[]")
+        import json
+        loaded = json.loads(raw or "[]")
+        if isinstance(loaded, list):
+            for i, item in enumerate(loaded):
+                if isinstance(item, dict):
+                    pages.append({
+                        "id": str(item.get("id") or f"custom_{i+1}"),
+                        "name": str(item.get("name") or f"Custom {i+1}"),
+                        "state": item.get("state") if isinstance(item.get("state"), dict) else {},
+                    })
+    except Exception:
+        pages = []
+    ss["custom_chart_pages"] = pages
+    return pages
+
+
+def _save_custom_chart_pages(pages):
+    ss["custom_chart_pages"] = pages
+    try:
+        store = get_store()
+        import json
+        store.set_setting("custom_chart_pages", json.dumps(pages))
+    except Exception:
+        pass
 
 
 def _ask_sandwich_context(sales_df, expenses_df, ctx):

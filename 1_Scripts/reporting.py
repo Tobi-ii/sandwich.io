@@ -347,45 +347,50 @@ def _register_fonts() -> tuple[str, str]:
 def _make_styles(regular: str, bold: str) -> dict[str, ParagraphStyle]:
     ink = colors.HexColor("#1F2328")
     muted = colors.HexColor("#5A6270")
+    accent = colors.HexColor("#E87500")
     return {
+        "brand": ParagraphStyle(
+            "SandwichBrand", fontName=bold, fontSize=9, leading=11,
+            textColor=accent, spaceAfter=6, spaceBefore=0,
+        ),
         "title": ParagraphStyle(
-            "SandwichTitle", fontName=bold, fontSize=17, leading=21,
+            "SandwichTitle", fontName=bold, fontSize=20, leading=24,
             textColor=ink, spaceAfter=2,
         ),
         "meta": ParagraphStyle(
-            "SandwichMeta", fontName=regular, fontSize=8, leading=11,
-            textColor=muted,
+            "SandwichMeta", fontName=regular, fontSize=8.5, leading=12,
+            textColor=muted, spaceAfter=1,
         ),
         "question": ParagraphStyle(
             "SandwichQuestion", fontName=bold, fontSize=11, leading=14,
-            textColor=ink, spaceBefore=7, spaceAfter=6,
+            textColor=ink, spaceBefore=8, spaceAfter=8,
         ),
         "section": ParagraphStyle(
-            "SandwichSection", fontName=bold, fontSize=9.5, leading=12,
-            textColor=ink, spaceBefore=5, spaceAfter=3,
+            "SandwichSection", fontName=bold, fontSize=10, leading=13,
+            textColor=ink, spaceBefore=8, spaceAfter=4,
         ),
         "note": ParagraphStyle(
             "SandwichNote", fontName=regular, fontSize=7.5, leading=10,
-            textColor=muted, spaceBefore=2,
+            textColor=muted, spaceBefore=3,
         ),
         "cell": ParagraphStyle(
-            "SandwichCell", fontName=regular, fontSize=7.8, leading=9.8,
+            "SandwichCell", fontName=regular, fontSize=8, leading=10.5,
             textColor=ink,
         ),
         "cell_bold": ParagraphStyle(
-            "SandwichCellBold", fontName=bold, fontSize=7.8, leading=9.8,
+            "SandwichCellBold", fontName=bold, fontSize=8, leading=10.5,
             textColor=ink,
         ),
         "cell_right": ParagraphStyle(
-            "SandwichCellRight", fontName=regular, fontSize=7.8, leading=9.8,
+            "SandwichCellRight", fontName=regular, fontSize=8, leading=10.5,
             textColor=ink, alignment=2,
         ),
         "head": ParagraphStyle(
-            "SandwichHead", fontName=bold, fontSize=7.8, leading=9.8,
+            "SandwichHead", fontName=bold, fontSize=8, leading=10.5,
             textColor=ink,
         ),
         "head_right": ParagraphStyle(
-            "SandwichHeadRight", fontName=bold, fontSize=7.8, leading=9.8,
+            "SandwichHeadRight", fontName=bold, fontSize=8, leading=10.5,
             textColor=ink, alignment=2,
         ),
     }
@@ -443,7 +448,15 @@ def _kpi_table(
     rows: list[list[Any]] = [["Metric", "Value", "Note"]]
     for card in cards:
         rows.append([card.get("label", ""), card.get("value", ""), card.get("caption") or ""])
-    return _table(rows, [width * 0.36, width * 0.27, width * 0.37], styles, right_cols={1})
+    table = _table(rows, [width * 0.36, width * 0.27, width * 0.37], styles, right_cols={1})
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#FFF4E6")),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.75, colors.HexColor("#F2C999")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#FCFCFD")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    return table
 
 
 def _series_rows(series: pd.Series | None, label: str, money: bool = True) -> list[list[Any]]:
@@ -640,20 +653,28 @@ def _page_tables(
     raise ValueError(f"Unknown dashboard page: {page}")
 
 
-def _draw_footer(canvas, doc, regular: str, total_pages: int) -> None:
+def _draw_page_chrome(canvas, doc, regular: str, bold: str, total_pages: int, restaurant_name: str) -> None:
     canvas.saveState()
-    width, _ = A4
+    width, height = A4
     left = 16 * mm
     right = width - 16 * mm
+    # top accent bar
+    canvas.setFillColor(colors.HexColor("#E87500"))
+    canvas.rect(0, height - 6 * mm, width, 6 * mm, stroke=0, fill=1)
+    canvas.setFont(bold, 8)
+    canvas.setFillColor(colors.white)
+    canvas.drawString(left, height - 4.1 * mm, "SANDWICH")
+    canvas.setFont(regular, 7.5)
+    canvas.drawRightString(right, height - 4.1 * mm, f"{restaurant_name}  ?  Restaurant intelligence")
+
+    # footer
     canvas.setStrokeColor(colors.HexColor("#E5E7EB"))
-    canvas.setLineWidth(0.4)
+    canvas.setLineWidth(0.6)
     canvas.line(left, 13 * mm, right, 13 * mm)
     canvas.setFont(regular, 7)
     canvas.setFillColor(colors.HexColor("#5A6270"))
-    canvas.drawString(left, 9 * mm, "Sandwich - restaurant intelligence")
-    canvas.drawRightString(
-        right, 9 * mm, f"Page {canvas.getPageNumber()} of {total_pages}"
-    )
+    canvas.drawString(left, 9 * mm, "Sandwich  ?  Confidential report")
+    canvas.drawRightString(right, 9 * mm, f"Page {canvas.getPageNumber()} of {total_pages}")
     canvas.restoreState()
 
 
@@ -692,7 +713,7 @@ def build_report_pdf(
         pagesize=A4,
         leftMargin=left,
         rightMargin=right,
-        topMargin=16 * mm,
+        topMargin=20 * mm,
         bottomMargin=18 * mm,
         title=f"Sandwich report - {restaurant_name}",
         author="Sandwich",
@@ -701,21 +722,25 @@ def build_report_pdf(
     story: list[Any] = []
     for index, page in enumerate(PAGE_NAMES):
         data = snapshots[page]
+        story.append(Spacer(1, 2 * mm))
+        story.append(_p("SANDWICH REPORT", styles["brand"]))
         story.append(_p(page, styles["title"]))
         story.append(_p(f"Restaurant: {restaurant_name}", styles["meta"]))
         story.append(_p(f"Filters: {filter_text}", styles["meta"]))
         story.append(_p(f"Generated: {timestamp}", styles["meta"]))
+        story.append(Spacer(1, 2 * mm))
         story.append(_p(PAGE_QUESTIONS[page], styles["question"]))
         story.append(_p("Headline numbers", styles["section"]))
         cards = page_kpi_cards(page, data, m, ctx)
         story.append(_kpi_table(cards, styles, usable_width))
+        story.append(Spacer(1, 2 * mm))
         story.extend(_page_tables(page, data, m, styles, usable_width))
         if index < len(PAGE_NAMES) - 1:
             story.append(PageBreak())
     total_pages = len(PAGE_NAMES)
     doc.build(
         story,
-        onFirstPage=lambda canvas, doc: _draw_footer(canvas, doc, regular, total_pages),
-        onLaterPages=lambda canvas, doc: _draw_footer(canvas, doc, regular, total_pages),
+        onFirstPage=lambda canvas, doc: _draw_page_chrome(canvas, doc, regular, bold, total_pages, restaurant_name),
+        onLaterPages=lambda canvas, doc: _draw_page_chrome(canvas, doc, regular, bold, total_pages, restaurant_name),
     )
     return buffer.getvalue()
