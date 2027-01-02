@@ -2281,17 +2281,40 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
           color: {preset.get('muted', '#5A5F6A')} !important;
         }}
         .kpi-card, .chart-card, .table-card, .join-card, .crm-detail-card, .crm-passport-empty,
-        .crm-locked, .crm-success, .st-key-crm_qr_card, .st-key-crm_passport, .st-key-card_table_customers {{
+        .crm-locked, .crm-success, .st-key-crm_qr_card, .st-key-crm_passport, .st-key-card_table_customers,
+        .st-key-dashboard [class*="st-key-chart_"], .st-key-dashboard [class*="st-key-card_"],
+        .gate-panel, .expense-summary > div, [class*="st-key-expense_month_panel"],
+        [class*="st-key-expense_undated_panel"], [class*="st-key-expense_card_"] .stButton button,
+        .mini-kpi, .st-key-export_bar, .st-key-feature_band,
+        .st-key-feature_1, .st-key-feature_2, .st-key-feature_3 {{
           background: {preset['surface']} !important;
           color: {preset['text']} !important;
           border-color: {preset.get('line', '#E3E5E8')} !important;
           box-shadow: {card_shadow} !important;
         }}
-        .kpi-label, .chart-title, .table-title, .crm-mini-label, .crm-detail-row span,
-        .crm-passport-kicker, .dash-eyebrow, .eyebrow-text {{
+        [class*="st-key-expense_row_"]:hover, [class*="st-key-expense_row_"]:focus-within {{
+          background: {preset.get('accent_light', '#FFF4E6')}22 !important;
+        }}
+        .st-key-dashboard [data-testid="stDownloadButton"] button,
+        .st-key-new_upload button, .st-key-demo_pricing button {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
+        .st-key-dashboard [data-testid="stDownloadButton"] button p,
+        .st-key-new_upload button p, .st-key-demo_pricing button p {{
+          color: {preset['text']} !important;
+        }}
+        .kpi-label, .kpi-card .label, .chart-title, .chart-card-sub, .table-title, .crm-mini-label, .crm-detail-row span,
+        .crm-passport-kicker, .dash-eyebrow, .eyebrow-text, .fact-row span, .export-head span,
+        .gate-panel .gate-body, .gate-panel .gate-extra, .expense-cat, .expense-head, .step-label,
+        .preview-eyebrow, .preview-chart-label {{
           color: {preset.get('muted2', '#8A8F98')} !important;
         }}
-        .kpi-value, .crm-detail-title, .crm-passport-empty-title, .dash-title, .section-h2 {{
+        .kpi-value, .kpi-card .value, .kpi-card .cap, .crm-detail-title, .crm-passport-empty-title, .dash-title, .section-h2,
+        .fact-row b, .export-head b, .page-question, .gate-panel .gate-head,
+        .expense-cell, .expense-amount, .expense-month-name, .expense-month-meta, .expense-year-label,
+        .preview-title, .mini-kpi .value, .mini-kpi .label {{
           color: {preset['text']} !important;
         }}
         [data-testid="stDataFrame"], [data-testid="stTable"] {{
@@ -2308,6 +2331,38 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         /* buttons (secondary) */
         .stButton > button {{
           border-color: {preset.get('line', '#E3E5E8')} !important;
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+        }}
+        .stButton > button p, .stButton > button span, .stButton > button div {{
+          color: {preset['text']} !important;
+        }}
+        .stButton > button[kind="primary"],
+        .stButton > button[data-testid="stBaseButton-primary"] {{
+          background: {preset['accent']} !important;
+          color: #FFFFFF !important;
+          border-color: {preset['accent']} !important;
+        }}
+        .stButton > button[kind="primary"] p, .stButton > button[kind="primary"] span, .stButton > button[kind="primary"] div,
+        .stButton > button[data-testid="stBaseButton-primary"] p, .stButton > button[data-testid="stBaseButton-primary"] span, .stButton > button[data-testid="stBaseButton-primary"] div {{
+          color: #FFFFFF !important;
+        }}
+        /* keep primary/accent buttons readable */
+        .st-key-home_cta_primary button, .st-key-home_cta_primary button *,
+        .st-key-nav_launch button, .st-key-nav_launch button *,
+        .st-key-demo_use_own button, .st-key-demo_use_own button *,
+        .st-key-ws_signin button, .st-key-ws_signin button *,
+        .st-key-cta_band button, .st-key-cta_band button *,
+        .st-key-plan_Growth button, .st-key-plan_Growth button *,
+        .st-key-auth_card [data-testid="stFormSubmitButton"] button,
+        .st-key-auth_card [data-testid="stFormSubmitButton"] button *,
+        .st-key-checkout_card [data-testid="stFormSubmitButton"] button,
+        .st-key-checkout_card [data-testid="stFormSubmitButton"] button *,
+        .st-key-join_page [data-testid="stFormSubmitButton"] button,
+        .st-key-join_page [data-testid="stFormSubmitButton"] button *,
+        [data-testid="stFileUploaderDropzone"] button,
+        [data-testid="stFileUploaderDropzone"] button * {{
+          color: #FFFFFF !important;
         }}
         /* file uploader / dropzone */
         [data-testid="stFileUploader"], [data-testid="stFileUploader"] * {{
