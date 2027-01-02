@@ -2340,6 +2340,45 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         .stDataFrame, .stDataFrame * {{
           color: {preset['text']} !important;
         }}
+        /* dialogs / modals (Ask Sandwich, etc.) */
+        [data-testid="stDialog"], [data-testid="stDialog"] > div, [role="dialog"] {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+        }}
+        [data-testid="stDialog"] p, [data-testid="stDialog"] span, [data-testid="stDialog"] label,
+        [data-testid="stDialog"] h1, [data-testid="stDialog"] h2, [data-testid="stDialog"] h3,
+        [data-testid="stDialog"] li, [data-testid="stDialog"] div {{
+          color: {preset['text']};
+        }}
+        [data-testid="stDialog"] [data-testid="stCaptionContainer"] * {{
+          color: {preset.get('muted', '#5A5F6A')} !important;
+        }}
+        [data-testid="stDialog"] .stButton > button {{
+          background: {preset['surface']} !important;
+          color: {preset['text']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
+        [data-testid="stDialog"] .stButton > button p {{
+          color: {preset['text']} !important;
+        }}
+        /* plotly text */
+        .js-plotly-plot .plotly text {{ fill: {preset.get('muted', '#5A5F6A')} !important; }}
+        /* alerts / expanders / misc */
+        [data-testid="stAlert"] * {{ color: inherit !important; }}
+        [data-testid="stExpander"] details {{
+          background: {preset['surface']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
+        [data-testid="stExpander"] summary p {{ color: {preset['text']} !important; }}
+        .stTabs [data-baseweb="tab-list"] {{ background: transparent !important; }}
+        div[data-baseweb="popover"], div[data-baseweb="popover"] * {{
+          color: {preset['text']} !important;
+        }}
+        div[data-baseweb="popover"] > div {{
+          background: {preset['surface']} !important;
+          border-color: {preset.get('line', '#E3E5E8')} !important;
+        }}
+        li[role="option"] {{ color: {preset['text']} !important; background: {preset['surface']} !important; }}
         /* form controls */
         div[data-baseweb="input"] > div, div[data-baseweb="select"] > div,
         div[data-baseweb="base-input"] > div, textarea {{
