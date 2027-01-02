@@ -2270,9 +2270,12 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         .st-key-site_header .st-key-nav_signout button p {{ color: {preset.get('muted', '#5A5F6A')} !important; }}
         [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] p,
         [data-testid="stMarkdownContainer"] li, [data-testid="stMarkdownContainer"] span,
+        [data-testid="stMarkdownContainer"] h1, [data-testid="stMarkdownContainer"] h2,
+        [data-testid="stMarkdownContainer"] h3, [data-testid="stMarkdownContainer"] h4,
+        [data-testid="stMarkdownContainer"] strong,
         [data-testid="stText"], .stCaption, label, .stSelectbox label, .stTextInput label,
         .stTextArea label, .stDateInput label, .stMultiSelect label {{
-          color: {preset['text']};
+          color: {preset['text']} !important;
         }}
         .stCaption, [data-testid="stCaptionContainer"] * {{
           color: {preset.get('muted', '#5A5F6A')} !important;
@@ -2306,6 +2309,36 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         .stButton > button {{
           border-color: {preset.get('line', '#E3E5E8')} !important;
         }}
+        /* file uploader / dropzone */
+        [data-testid="stFileUploader"], [data-testid="stFileUploader"] * {{
+          color: {preset['text']} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] {{
+          background: {preset['surface']} !important;
+          border: 1px dashed {preset.get('muted2', '#8A8F98')} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stFileUploaderDropzone"] span,
+        [data-testid="stFileUploaderDropzone"] p {{
+          color: {preset.get('muted', '#5A5F6A')} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] button {{
+          background: {preset['accent']} !important;
+          color: #FFFFFF !important;
+          border: none !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] button * {{
+          color: #FFFFFF !important;
+        }}
+        /* metrics / tabs / expanders */
+        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] p,
+        [data-testid="stExpander"] summary, [data-testid="stExpander"] summary * {{
+          color: {preset['text']} !important;
+        }}
+        [data-testid="stMetricLabel"] p {{ color: {preset.get('muted', '#5A5F6A')} !important; }}
+        button[data-baseweb="tab"] {{ color: {preset.get('muted', '#5A5F6A')} !important; }}
+        button[data-baseweb="tab"][aria-selected="true"] {{ color: {preset['text']} !important; }}
+        .step-pill, .step-pill span, .step-pill p {{ color: inherit; }}
         </style>
         """,
         unsafe_allow_html=True,
