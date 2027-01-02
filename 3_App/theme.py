@@ -574,6 +574,30 @@ header[data-testid="stHeader"] { display:none !important; }
 
 /* ---------- Dashboard cards, KPIs, tabs ---------- */
 .st-key-dashboard { margin-top:0.35rem; }
+.st-key-dashboard_page_menu [data-testid="stHorizontalBlock"] {
+  gap: 0 !important;
+  align-items: stretch;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.st-key-dashboard_page_menu [data-testid="column"] {
+  padding: 0 2px !important;
+  min-width: 0;
+}
+.st-key-dashboard_page_menu .stButton { margin: 0 !important; }
+.st-key-dashboard_page_menu .stButton > button {
+  border-radius: 9px !important;
+  min-height: 2.2rem !important;
+  padding: 0.35rem 0.8rem !important;
+  box-shadow: none !important;
+  font-size: 0.84rem !important;
+  white-space: nowrap !important;
+}
 
 /* Keep filters reachable while the dashboard is scrolled. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-dashboard_filters) {

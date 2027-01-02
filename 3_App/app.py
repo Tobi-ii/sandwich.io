@@ -1095,23 +1095,24 @@ def _render_dashboard_body(df, ex, demo=False):
         ss["dash_page"] = selected
 
     nav_items = [(name, name, False) for name in builtins] + [(p["id"], p["name"], True) for p in custom_pages]
-    # render tab row
-    cols = st.columns(len(nav_items) + 1, gap="small")
-    for i, (page_id, label, is_custom) in enumerate(nav_items):
-        with cols[i]:
-            active = selected == page_id
-            key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
-            if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
-                ss["dash_page"] = page_id
+    # render tab row as compact menu bar
+    with st.container(key="dashboard_page_menu"):
+        cols = st.columns([1, 0.9, 0.8, 1.1, 1.1, 1.2] + ([1] * len(custom_pages)) + [0.35], gap="small")
+        for i, (page_id, label, is_custom) in enumerate(nav_items):
+            with cols[i]:
+                active = selected == page_id
+                key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
+                if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
+                    ss["dash_page"] = page_id
+                    st.rerun()
+        with cols[-1]:
+            if st.button("+", key="dash_add_chart_page", width="stretch", help="Add custom chart page"):
+                n = len(custom_pages) + 1
+                new_page = {"id": f"custom_{int(pd.Timestamp.utcnow().timestamp())}_{n}", "name": f"Custom {n}", "state": {"x": "month", "y": "revenue", "group": "", "chartType": "bar", "agg": "sum"}}
+                custom_pages = custom_pages + [new_page]
+                _save_custom_chart_pages(custom_pages)
+                ss["dash_page"] = new_page["id"]
                 st.rerun()
-    with cols[-1]:
-        if st.button("+", key="dash_add_chart_page", width="stretch", help="Add custom chart page"):
-            n = len(custom_pages) + 1
-            new_page = {"id": f"custom_{int(pd.Timestamp.utcnow().timestamp())}_{n}", "name": f"Custom {n}", "state": {"x": "month", "y": "revenue", "group": "", "chartType": "bar", "agg": "sum"}}
-            custom_pages = custom_pages + [new_page]
-            _save_custom_chart_pages(custom_pages)
-            ss["dash_page"] = new_page["id"]
-            st.rerun()
 
     st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
 
