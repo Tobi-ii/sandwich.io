@@ -641,13 +641,12 @@ def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, cu
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Receipts loaded", str(coverage["total_receipts"]))
-    k2.metric("Linked receipts", str(coverage["matched_receipts"]))
-    k3.metric("Receipt coverage", f"{coverage['receipt_coverage_pct']:.0%}")
-    k4.metric("Sales coverage", f"{coverage['sales_coverage_pct']:.0%}")
+    k2.metric("Linked receipts", str(coverage["matched_receipts"] if receipts else len(attributions)))
+    k3.metric("Receipt coverage", f"{coverage['receipt_coverage_pct']:.0%}" if receipts else "?")
+    k4.metric("Sales coverage", f"{coverage['sales_coverage_pct']:.0%}" if receipts else "?")
+    if not receipts and attributions:
+        st.caption("Sales receipts are not loaded in this session, but linked receipt records exist for this restaurant.")
 
-    if not receipts:
-        st.info("Load POS sales data in My Data first. Once receipts are available, you can link them to customers here.")
-        return
     if not customers:
         st.info("Add customers first, then link receipts to them.")
         return
@@ -663,59 +662,121 @@ def _render_receipt_matching(store, *, plan: str | None, user: str, sales_df, cu
         for r in unmatched[:300]
     }
 
-    with st.form("crm_match_receipt_form"):
-        left, right = st.columns([1.2, 1.2], gap="small")
-        with left:
-            receipt_label = st.selectbox(
-                "Unmatched receipt",
-                options=list(receipt_options.keys()) if receipt_options else ["No unmatched receipts"],
-                disabled=not bool(receipt_options),
-                key="crm_match_receipt",
+    if receipts:
+        with st.form("crm_match_receipt_form"):
+            left, right = st.columns([1.2, 1.2], gap="small")
+            with left:
+                receipt_label = st.selectbox(
+                    "Unmatched receipt",
+                    options=list(receipt_options.keys()) if receipt_options else ["No unmatched receipts"],
+                    disabled=not bool(receipt_options),
+                    key="crm_match_receipt",
+                )
+            with right:
+                customer_label = st.selectbox(
+                    "Customer",
+                    options=list(customer_options.keys()),
+                    key="crm_match_customer",
+                )
+            method = st.selectbox(
+                "How was the customer identified?",
+                options=["manual", "phone_lookup", "qr", "pos_import"],
+                format_func=lambda v: {
+                    "manual": "Manual (cashier/waiter confirmed)",
+                    "phone_lookup": "Phone number lookup",
+                    "qr": "QR/customer code",
+                    "pos_import": "POS import",
+                }[v],
+                key="crm_match_method",
             )
-        with right:
-            customer_label = st.selectbox(
-                "Customer",
-                options=list(customer_options.keys()),
-                key="crm_match_customer",
-            )
-        method = st.selectbox(
-            "How was the customer identified?",
-            options=["manual", "phone_lookup", "qr", "pos_import"],
-            format_func=lambda v: {
-                "manual": "Manual (cashier/waiter confirmed)",
-                "phone_lookup": "Phone number lookup",
-                "qr": "QR/customer code",
-                "pos_import": "POS import",
-            }[v],
-            key="crm_match_method",
-        )
-        note = st.text_input("Note (optional)", key="crm_match_note", placeholder="e.g. confirmed by phone at checkout")
-        submitted = st.form_submit_button("Link receipt to customer", type="primary", disabled=not bool(receipt_options))
-    if submitted and receipt_options:
-        receipt_key = receipt_options.get(receipt_label)
-        customer_id = customer_options.get(customer_label)
-        receipt = next((r for r in receipts if r["receipt_key"] == receipt_key), None)
-        try:
-            result = store.match_transaction(
-                customer_id=int(customer_id),
-                receipt_key=str(receipt_key),
-                receipt_no=None if receipt is None else receipt.get("receipt_no"),
-                sale_date=None if receipt is None else receipt.get("sale_date"),
-                receipt_total=None if receipt is None else receipt.get("receipt_total"),
-                method=method,
-                attributed_by=user or "",
-                note=note,
-            )
-        except crm_lib.DuplicateAttributionError as exc:
-            st.error(str(exc))
-        except crm_lib.CrmValidationError as exc:
-            st.error(str(exc))
-        else:
-            if result.get("status") == "already_matched":
-                st.info("That receipt is already linked to this customer.")
+            note = st.text_input("Note (optional)", key="crm_match_note", placeholder="e.g. confirmed by phone at checkout")
+            submitted = st.form_submit_button("Link receipt to customer", type="primary", disabled=not bool(receipt_options))
+        if submitted and receipt_options:
+            receipt_key = receipt_options.get(receipt_label)
+            customer_id = customer_options.get(customer_label)
+            receipt = next((r for r in receipts if r["receipt_key"] == receipt_key), None)
+            try:
+                result = store.match_transaction(
+                    customer_id=int(customer_id),
+                    receipt_key=str(receipt_key),
+                    receipt_no=None if receipt is None else receipt.get("receipt_no"),
+                    sale_date=None if receipt is None else receipt.get("sale_date"),
+                    receipt_total=None if receipt is None else receipt.get("receipt_total"),
+                    method=method,
+                    attributed_by=user or "",
+                    note=note,
+                )
+            except crm_lib.DuplicateAttributionError as exc:
+                st.error(str(exc))
+            except crm_lib.CrmValidationError as exc:
+                st.error(str(exc))
             else:
-                _set_flash(f"Receipt {receipt_key} linked to the selected customer.")
-                st.rerun()
+                if result.get("status") == "already_matched":
+                    st.info("That receipt is already linked to this customer.")
+                else:
+                    _set_flash(f"Receipt {receipt_key} linked to the selected customer.")
+                    st.rerun()
+    else:
+        st.info("No sales receipts are loaded in this session. You can still link a receipt manually by entering its receipt key/number.")
+
+    with st.expander("Manual receipt-key entry (fallback)", expanded=not bool(receipts)):
+        with st.form("crm_match_receipt_manual_form"):
+            m1, m2 = st.columns(2, gap="small")
+            with m1:
+                receipt_key = st.text_input("Receipt key (required)", key="crm_manual_receipt_key", placeholder="e.g. 2026-05-01-1042")
+                receipt_no = st.text_input("Receipt number (optional)", key="crm_manual_receipt_no")
+                sale_date = st.text_input("Sale date (YYYY-MM-DD, optional)", key="crm_manual_sale_date")
+            with m2:
+                receipt_total = st.text_input("Receipt total (optional)", key="crm_manual_receipt_total")
+                customer_label_m = st.selectbox("Customer", options=list(customer_options.keys()), key="crm_manual_match_customer")
+                method_m = st.selectbox(
+                    "How was the customer identified?",
+                    options=["manual", "phone_lookup", "qr", "pos_import"],
+                    format_func=lambda v: {
+                        "manual": "Manual (cashier/waiter confirmed)",
+                        "phone_lookup": "Phone number lookup",
+                        "qr": "QR/customer code",
+                        "pos_import": "POS import",
+                    }[v],
+                    key="crm_manual_match_method",
+                )
+            note_m = st.text_input("Note (optional)", key="crm_manual_match_note", placeholder="e.g. matched from printed receipt")
+            submitted_m = st.form_submit_button("Link receipt by key", type="secondary")
+        if submitted_m:
+            key = (receipt_key or "").strip()
+            if not key:
+                st.error("Receipt key is required.")
+            else:
+                total = None
+                raw_total = (receipt_total or "").strip()
+                if raw_total:
+                    try:
+                        total = float(raw_total.replace(",", ""))
+                    except ValueError:
+                        st.error("Receipt total must be a number.")
+                        total = "__invalid__"
+                if total != "__invalid__":
+                    try:
+                        result = store.match_transaction(
+                            customer_id=int(customer_options[customer_label_m]),
+                            receipt_key=key,
+                            receipt_no=(receipt_no or "").strip() or None,
+                            sale_date=(sale_date or "").strip() or None,
+                            receipt_total=total,
+                            method=method_m,
+                            attributed_by=user or "",
+                            note=note_m,
+                        )
+                    except crm_lib.DuplicateAttributionError as exc:
+                        st.error(str(exc))
+                    except crm_lib.CrmValidationError as exc:
+                        st.error(str(exc))
+                    else:
+                        if result.get("status") == "already_matched":
+                            st.info("That receipt is already linked to this customer.")
+                        else:
+                            _set_flash(f"Receipt {key} linked to the selected customer.")
+                            st.rerun()
 
     with st.expander("Recent matched receipts", expanded=False):
         if not attributions:
