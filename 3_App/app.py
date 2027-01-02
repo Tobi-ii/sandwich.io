@@ -2337,6 +2337,21 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         .stButton > button p, .stButton > button span, .stButton > button div {{
           color: {preset['text']} !important;
         }}
+        [class*="st-key-dash_tab_"] button,
+        [class*="st-key-dash_tab_"] button p,
+        [class*="st-key-dash_tab_"] button span,
+        .st-key-dash_add_chart_page button,
+        .st-key-dash_add_chart_page button p {{
+          color: {preset['text']} !important;
+        }}
+        [class*="st-key-dash_tab_"] button[kind="primary"],
+        [class*="st-key-dash_tab_"] button[data-testid="stBaseButton-primary"],
+        [class*="st-key-dash_tab_"] button[kind="primary"] p,
+        [class*="st-key-dash_tab_"] button[data-testid="stBaseButton-primary"] p {{
+          color: #FFFFFF !important;
+          background: {preset['accent']} !important;
+          border-color: {preset['accent']} !important;
+        }}
         .stButton > button[kind="primary"],
         .stButton > button[data-testid="stBaseButton-primary"] {{
           background: {preset['accent']} !important;
