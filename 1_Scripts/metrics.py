@@ -331,16 +331,20 @@ def cost_coverage_detail(df: pd.DataFrame) -> dict:
 
 
 def cogs_text(df: pd.DataFrame) -> str:
-    """COGS Text = '₦#,0' or '-' when no revenue is costed."""
+    """COGS formatted as money, or '-' when no revenue is costed."""
     if cost_coverage_pct(df) == 0:
         return "-"
-    return f"\u20a6{cogs(df):,.0f}"
+    import currency as currency_lib
+    return currency_lib.format_money(cogs(df))
 
 
 def gross_text(df: pd.DataFrame) -> str:
-    """Gross Text = '₦#,0' or '-' when Gross Profit is blank."""
+    """Gross Profit formatted as money, or '-' when Gross Profit is blank."""
     gp = gross_profit(df)
-    return "-" if gp is None else f"\u20a6{gp:,.0f}"
+    if gp is None:
+        return "-"
+    import currency as currency_lib
+    return currency_lib.format_money(gp)
 
 
 def net_text(
@@ -348,9 +352,12 @@ def net_text(
     expenses_df: pd.DataFrame | None = None,
     filter_context: Any = None,
 ) -> str:
-    """Net Text = '₦#,0' or '-' when Net Profit is blank."""
+    """Net Profit formatted as money, or '-' when Net Profit is blank."""
     net = net_profit(df, expenses_df, filter_context)
-    return "-" if net is None else f"\u20a6{net:,.0f}"
+    if net is None:
+        return "-"
+    import currency as currency_lib
+    return currency_lib.format_money(net)
 
 
 def fuel_generator(

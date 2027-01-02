@@ -1,0 +1,226 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --bg:#F6F7F9; --surface:#FFFFFF; --line:#E5E7EB; --text:#1E222B; --muted:#6B7280;
+      --accent:#E87500; --accent-light:#FFF4E6; --radius:12px;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    body { margin:0; background:transparent; color:var(--text); }
+    .wrap { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:16px; }
+    .title { font-size:14px; font-weight:700; margin:0 0 4px; }
+    .sub { font-size:12px; color:var(--muted); margin:0 0 14px; line-height:1.5; }
+    .grid { display:grid; grid-template-columns: 1.1fr 1.4fr; gap:16px; }
+    .panel { background:#FCFCFD; border:1px solid var(--line); border-radius:12px; padding:12px; min-height:120px; }
+    .panel h4 { margin:0 0 10px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    .sector { margin-bottom:10px; }
+    .sector-name { font-size:11px; font-weight:700; color:var(--muted); margin:0 0 6px; text-transform:uppercase; letter-spacing:.04em; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; }
+    .chip {
+      background:#fff; border:1px solid var(--line); border-radius:999px; padding:7px 10px;
+      font-size:12px; font-weight:600; cursor:grab; user-select:none;
+      box-shadow:0 1px 2px rgba(0,0,0,.03);
+    }
+    .chip:active { cursor:grabbing; }
+    .chip.money { border-color:#FAD7B0; background:#FFF9F2; }
+    .chip.dim { border-color:#D7E3F7; background:#F7FAFF; }
+    .dropzones { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .drop {
+      background:#fff; border:1.5px dashed #D1D5DB; border-radius:12px; padding:10px; min-height:72px;
+      transition:.15s ease;
+    }
+    .drop.over { border-color:var(--accent); background:var(--accent-light); }
+    .drop label { display:block; font-size:11px; font-weight:700; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:.04em; }
+    .drop .hint { font-size:12px; color:#9CA3AF; }
+    .drop .value { display:inline-flex; align-items:center; gap:8px; background:var(--accent-light); border:1px solid #F6D2AA; color:#8A4A0B; padding:7px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+    .drop .clear { border:none; background:transparent; color:#8A4A0B; cursor:pointer; font-size:13px; padding:0; line-height:1; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; align-items:end; }
+    .control { display:flex; flex-direction:column; gap:4px; }
+    .control label { font-size:11px; color:var(--muted); font-weight:700; }
+    select, button {
+      font:inherit; font-size:12px; border-radius:10px; border:1px solid var(--line); padding:9px 10px; background:#fff;
+    }
+    button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700; cursor:pointer; }
+    button.secondary { cursor:pointer; }
+    .note { margin-top:10px; font-size:11px; color:var(--muted); }
+    @media (max-width: 900px) { .grid, .dropzones { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="title">Drag fields into your chart</p>
+    <p class="sub">Drag a field from the left into a slot. Pick a chart type and aggregation, then the chart updates automatically.</p>
+    <div class="grid">
+      <div class="panel">
+        <h4>Fields by sector</h4>
+        <div id="sectors"></div>
+      </div>
+      <div class="panel">
+        <h4>Chart slots</h4>
+        <div class="dropzones">
+          <div class="drop" data-slot="x">
+            <label>X axis / category</label>
+            <div class="slot-body" id="slot-x"><span class="hint">Drop a field here</span></div>
+          </div>
+          <div class="drop" data-slot="y">
+            <label>Y value / metric</label>
+            <div class="slot-body" id="slot-y"><span class="hint">Drop a field here</span></div>
+          </div>
+          <div class="drop" data-slot="group">
+            <label>Group / color (optional)</label>
+            <div class="slot-body" id="slot-group"><span class="hint">Drop a field here</span></div>
+          </div>
+          <div class="drop">
+            <label>Chart setup</label>
+            <div class="controls" style="margin-top:0">
+              <div class="control">
+                <label>Chart type</label>
+                <select id="chartType">
+                  <option value="bar">Bar</option>
+                  <option value="line">Line</option>
+                  <option value="area">Area</option>
+                  <option value="pie">Pie</option>
+                  <option value="table">Table</option>
+                </select>
+              </div>
+              <div class="control">
+                <label>Aggregation</label>
+                <select id="agg">
+                  <option value="sum">Sum</option>
+                  <option value="count">Count</option>
+                  <option value="avg">Average</option>
+                </select>
+              </div>
+              <div class="control">
+                <label>&nbsp;</label>
+                <button class="secondary" id="clearBtn" type="button">Clear</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note">Tip: use a Time/Menu field on X and a Sales/Profit field on Y.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SECTORS = [
+      {name:"Sales", fields:[
+        {id:"revenue", label:"Revenue", kind:"money"},
+        {id:"quantity", label:"Quantity sold", kind:"number"},
+        {id:"receipts", label:"Receipts", kind:"number"},
+        {id:"avg_ticket", label:"Avg ticket", kind:"money"},
+      ]},
+      {name:"Profit", fields:[
+        {id:"cogs", label:"COGS", kind:"money"},
+        {id:"gross_profit", label:"Gross profit", kind:"money"},
+        {id:"net_profit", label:"Net profit", kind:"money"},
+      ]},
+      {name:"Menu", fields:[
+        {id:"category", label:"Category", kind:"dim"},
+        {id:"item_name", label:"Dish / item", kind:"dim"},
+        {id:"payment", label:"Payment method", kind:"dim"},
+      ]},
+      {name:"Time", fields:[
+        {id:"date", label:"Date", kind:"dim"},
+        {id:"month", label:"Month", kind:"dim"},
+        {id:"weekday", label:"Weekday", kind:"dim"},
+        {id:"hour", label:"Hour", kind:"dim"},
+        {id:"daypart", label:"Daypart", kind:"dim"},
+      ]},
+    ];
+
+    let state = {x:"month", y:"revenue", group:"", chartType:"bar", agg:"sum"};
+
+    function sendMessageToStreamlitClient(type, data) {
+      const outData = Object.assign({isStreamlitMessage:true, type:type}, data);
+      window.parent.postMessage(outData, "*");
+    }
+    function init() {
+      sendMessageToStreamlitClient("streamlit:componentReady", {apiVersion:1});
+    }
+    function setFrameHeight() {
+      const height = document.documentElement.scrollHeight + 20;
+      sendMessageToStreamlitClient("streamlit:setFrameHeight", {height});
+    }
+    function sendValue() {
+      sendMessageToStreamlitClient("streamlit:setComponentValue", {value: state});
+    }
+
+    function fieldById(id){ for (const s of SECTORS) for (const f of s.fields) if (f.id===id) return f; return null; }
+
+    function renderSectors(){
+      const root = document.getElementById('sectors');
+      root.innerHTML = '';
+      SECTORS.forEach(sector => {
+        const wrap = document.createElement('div'); wrap.className='sector';
+        const name = document.createElement('div'); name.className='sector-name'; name.textContent = sector.name;
+        const chips = document.createElement('div'); chips.className='chips';
+        sector.fields.forEach(field => {
+          const chip = document.createElement('div');
+          chip.className = 'chip ' + (field.kind === 'money' ? 'money' : (field.kind === 'dim' ? 'dim' : ''));
+          chip.textContent = field.label;
+          chip.draggable = true;
+          chip.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', field.id);
+            e.dataTransfer.effectAllowed = 'copy';
+          });
+          chips.appendChild(chip);
+        });
+        wrap.appendChild(name); wrap.appendChild(chips); root.appendChild(wrap);
+      });
+    }
+
+    function renderSlots(){
+      ['x','y','group'].forEach(slot => {
+        const el = document.getElementById('slot-' + slot);
+        const id = state[slot];
+        const field = fieldById(id);
+        if (!field) {
+          el.innerHTML = '<span class="hint">Drop a field here</span>';
+          return;
+        }
+        el.innerHTML = '';
+        const pill = document.createElement('span'); pill.className='value';
+        pill.textContent = field.label;
+        const clear = document.createElement('button'); clear.className='clear'; clear.type='button'; clear.textContent='×';
+        clear.onclick = () => { state[slot] = ''; sendValue(); renderSlots(); setFrameHeight(); };
+        pill.appendChild(clear);
+        el.appendChild(pill);
+      });
+      document.getElementById('chartType').value = state.chartType;
+      document.getElementById('agg').value = state.agg;
+    }
+
+    function wireDrops(){
+      document.querySelectorAll('.drop[data-slot]').forEach(drop => {
+        drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+        drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+        drop.addEventListener('drop', (e) => {
+          e.preventDefault(); drop.classList.remove('over');
+          const id = e.dataTransfer.getData('text/plain');
+          if (!fieldById(id)) return;
+          state[drop.dataset.slot] = id;
+          renderSlots(); sendValue(); setFrameHeight();
+        });
+      });
+    }
+
+    document.getElementById('chartType').addEventListener('change', (e)=>{ state.chartType = e.target.value; sendValue(); });
+    document.getElementById('agg').addEventListener('change', (e)=>{ state.agg = e.target.value; sendValue(); });
+    document.getElementById('clearBtn').addEventListener('click', ()=>{ state = {x:'month', y:'revenue', group:'', chartType:'bar', agg:'sum'}; renderSlots(); sendValue(); setFrameHeight(); });
+
+    window.addEventListener("message", (event) => {
+      if (event.data.type !== "streamlit:render") return;
+      const args = event.data.args || {};
+      if (args.state) { state = Object.assign(state, args.state); }
+      renderSlots(); setFrameHeight();
+    });
+
+    renderSectors(); renderSlots(); wireDrops(); init(); setFrameHeight(); sendValue();
+  </script>
+</body>
+</html>

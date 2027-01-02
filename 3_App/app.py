@@ -53,6 +53,8 @@ from sqlite_store import SqliteStore
 from crm_views import render_customers_page, render_public_join
 from ai_context import build_restaurant_context
 from ai_assistant import answer_question
+import currency as currency_lib
+from chart_builder import render_chart_builder
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
@@ -320,29 +322,24 @@ def page_style(kind="app"):
 def top_nav():
     with st.container(key="site_header"):
         if ss.get("authed", False):
-            cols = st.columns([2.0, 0.8, 0.95, 0.85, 0.98, 0.98, 1.15],
+            cols = st.columns([2.4, 1.0, 1.0, 1.0, 1.0],
                               vertical_alignment="center", gap="small")
-            nav_pages = ((1, "Home"), (2, "Analytics"), (3, "Pricing"), (4, "Customers"))
-            workspace_col, action_col = 5, 6
+            nav_pages = ((1, "Workspace", "My Data"), (2, "Customers", "Customers"), (3, "Settings", "Settings"))
+            action_col = 4
         else:
             cols = st.columns([2.15, 0.9, 1.05, 0.95, 1.0, 1.35],
                               vertical_alignment="center", gap="small")
-            nav_pages = ((1, "Home"), (2, "Analytics"), (3, "Pricing"))
-            workspace_col, action_col = 4, 5
+            nav_pages = ((1, "Home", "Home"), (2, "Analytics", "Analytics"), (3, "Pricing", "Pricing"))
+            action_col = 5
         with cols[0]:
             st.markdown(logo_html(), unsafe_allow_html=True)
-        for idx, page_name in nav_pages:
+        for idx, page_name, label in nav_pages:
             with cols[idx]:
                 active = ss.page == page_name
                 key = f"navactive_{page_name}" if active else f"nav_{page_name}"
-                if st.button(page_name, key=key, width="stretch"):
+                if st.button(label, key=key, width="stretch"):
                     navigate(page_name)
         if ss.get("authed", False):
-            with cols[workspace_col]:
-                active = ss.page == "Workspace"
-                key = "navactive_Workspace" if active else "nav_Workspace"
-                if st.button("My Data", key=key, width="stretch"):
-                    navigate("Workspace")
             with cols[action_col]:
                 if st.button("Sign out", key="nav_signout", width="stretch"):
                     sign_out()
@@ -505,7 +502,7 @@ def render_home():
                         unsafe_allow_html=True,
                     )
             st.markdown('<p class="preview-chart-label">Revenue by month</p>', unsafe_allow_html=True)
-            fig = peak_figure(monthly, height=235)
+            fig = peak_figure(monthly, height=235, money=True)
             if fig is not None:
                 fig.update_layout(margin=dict(l=6, r=6, t=6, b=6))
                 st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="home_preview_chart")
@@ -845,19 +842,19 @@ def _export_panel(fdf, ex, ctx, m, snapshots, demo):
                 st.error(f"Could not build the ranked menu CSV ({ranked_error}). Your data is unchanged; try again.")
 
 
-def _bar_card(title, series, horizontal=False, height=240, empty_message="No data for the current filters."):
+def _bar_card(title, series, horizontal=False, height=240, empty_message="No data for the current filters.", money=False, xaxis_labels=None):
     if series is None or len(series) == 0 or series.dropna().empty or float(series.abs().sum()) == 0:
         chart_empty(title, empty_message)
         return
-    chart_card(title, peak_figure(series, horizontal=horizontal), height=height)
+    chart_card(title, peak_figure(series, horizontal=horizontal, money=money, xaxis_labels=xaxis_labels), height=height)
 
 
-def _hist_card(title, distribution):
+def _hist_card(title, distribution, money=False):
     if distribution is None or distribution.empty or distribution["receipts"].sum() == 0:
         chart_empty(title, "No receipts for the current filters.")
         return
     series = distribution.set_index("label")["receipts"]
-    fig = peak_figure(series, height=250)
+    fig = peak_figure(series, height=250, money=money)
     fig.update_xaxes(tickangle=-28, tickfont=dict(size=9))
     chart_card(title, fig, height=250)
 
@@ -1103,6 +1100,7 @@ def _render_dashboard_body(df, ex, demo=False):
     with tabs[5]:
         _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
 
+    render_chart_builder(fdf)
     render_ask_sandwich(sales_df=fdf, expenses_df=ex, ctx=ctx)
 
 
@@ -1999,6 +1997,130 @@ def ask_sandwich_dialog(sales_df, expenses_df, ctx):
     _render_ask_sandwich_body(sales_df=sales_df, expenses_df=expenses_df, ctx=ctx)
 
 
+THEME_PRESETS = {
+    "Sandwich": {
+        "label": "Sandwich (default)",
+        "accent": "#E87500",
+        "accent_hover": "#D46900",
+        "accent_light": "#FFF4E6",
+        "bg": "#F6F7F9",
+        "surface": "#FFFFFF",
+        "text": "#1E222B",
+    },
+    "Ocean": {
+        "label": "Ocean",
+        "accent": "#0F766E",
+        "accent_hover": "#115E59",
+        "accent_light": "#ECFEFF",
+        "bg": "#F3F8FA",
+        "surface": "#FFFFFF",
+        "text": "#102A43",
+    },
+    "Forest": {
+        "label": "Forest",
+        "accent": "#2F855A",
+        "accent_hover": "#276749",
+        "accent_light": "#F0FFF4",
+        "bg": "#F5F8F5",
+        "surface": "#FFFFFF",
+        "text": "#1C2B1F",
+    },
+    "Midnight": {
+        "label": "Midnight",
+        "accent": "#F59E0B",
+        "accent_hover": "#D97706",
+        "accent_light": "#3A2A12",
+        "bg": "#111827",
+        "surface": "#1F2937",
+        "text": "#F9FAFB",
+    },
+}
+
+
+def apply_saved_preferences() -> None:
+    """Apply tenant settings (currency/theme) for signed-in sessions."""
+    if not ss.get("authed", False):
+        currency_lib.set_currency(currency_lib.DEFAULT_CURRENCY["code"], currency_lib.DEFAULT_CURRENCY["symbol"])
+        return
+    try:
+        store = get_store()
+        code = store.get_setting("currency_code", currency_lib.DEFAULT_CURRENCY["code"]) or "NGN"
+        symbol = store.get_setting("currency_symbol", currency_lib.DEFAULT_CURRENCY["symbol"]) or "₦"
+        currency_lib.set_currency(code, symbol)
+        ss["theme_preset"] = store.get_setting("ui_theme_preset", "Sandwich") or "Sandwich"
+    except Exception:
+        currency_lib.set_currency(currency_lib.DEFAULT_CURRENCY["code"], currency_lib.DEFAULT_CURRENCY["symbol"])
+
+
+def apply_theme_preset(preset_name: str | None = None) -> None:
+    preset = THEME_PRESETS.get(preset_name or ss.get("theme_preset") or "Sandwich", THEME_PRESETS["Sandwich"])
+    st.markdown(
+        f"""
+        <style>
+        :root {{
+          --accent: {preset['accent']};
+          --accent-hover: {preset['accent_hover']};
+          --accent-light: {preset['accent_light']};
+          --bg: {preset['bg']};
+          --surface: {preset['surface']};
+          --text: {preset['text']};
+        }}
+        .stApp {{ background: {preset['bg']}; color: {preset['text']}; }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_settings():
+    if not ss.get("authed", False):
+        st.info("Sign in to manage settings.")
+        return
+    store = get_store()
+    st.markdown(
+        '<div class="dash-head"><span class="dash-eyebrow">Settings</span>'
+        '<div class="dash-title">Workspace settings</div>'
+        '<p class="dash-sub">Change how your dashboard looks and how money is displayed.</p></div>',
+        unsafe_allow_html=True,
+    )
+
+    current_theme = store.get_setting("ui_theme_preset", ss.get("theme_preset", "Sandwich")) or "Sandwich"
+    cur_code = store.get_setting("currency_code", currency_lib.currency_code()) or "NGN"
+    cur_symbol = store.get_setting("currency_symbol", currency_lib.currency_symbol()) or "₦"
+
+    with st.form("settings_form"):
+        st.markdown("### Appearance")
+        theme_labels = {k: v["label"] for k, v in THEME_PRESETS.items()}
+        theme_key = st.selectbox(
+            "Color template",
+            options=list(THEME_PRESETS.keys()),
+            format_func=lambda k: theme_labels.get(k, k),
+            index=list(THEME_PRESETS.keys()).index(current_theme) if current_theme in THEME_PRESETS else 0,
+            key="settings_theme",
+        )
+
+        st.markdown("### Currency")
+        preset_codes = [p["code"] for p in currency_lib.PRESETS] + ["CUSTOM"]
+        default_code = cur_code if cur_code in preset_codes else "CUSTOM"
+        code_choice = st.selectbox("Currency code/format", options=preset_codes, index=preset_codes.index(default_code), key="settings_currency_code")
+        custom_code = st.text_input("Custom currency code", value=cur_code if default_code == "CUSTOM" else "", key="settings_custom_code")
+        preset_symbol = next((p["symbol"] for p in currency_lib.PRESETS if p["code"] == code_choice), cur_symbol)
+        symbol = st.text_input("Currency symbol", value=cur_symbol or preset_symbol, key="settings_currency_symbol")
+        st.caption(f"Preview: {symbol}12,345,678 ({(custom_code.strip().upper() if code_choice == 'CUSTOM' else code_choice)})")
+
+        saved = st.form_submit_button("Save settings", type="primary")
+    if saved:
+        final_code = (custom_code.strip().upper() if code_choice == "CUSTOM" else code_choice) or "NGN"
+        final_symbol = symbol.strip() or "₦"
+        store.set_setting("ui_theme_preset", theme_key)
+        store.set_setting("currency_code", final_code)
+        store.set_setting("currency_symbol", final_symbol)
+        currency_lib.set_currency(final_code, final_symbol)
+        ss["theme_preset"] = theme_key
+        st.success("Settings saved. Charts and money displays will use the new currency/theme.")
+        st.rerun()
+
+
 def render_ask_sandwich(*, sales_df, expenses_df, ctx) -> None:
     """Floating launcher for Ask Sandwich."""
     st.markdown(
@@ -2178,18 +2300,27 @@ join_slug = st.query_params.get("join")
 if isinstance(join_slug, (list, tuple)):
     join_slug = join_slug[0] if join_slug else None
 
+apply_saved_preferences()
+
 if join_slug:
     page_style("public")
     render_public_join_route(str(join_slug))
 else:
     page = ss.get("page", "Home")
 
+    # Signed-in users should stay in the app workspace, not marketing pages.
+    if ss.get("authed", False) and page in ("Home", "Pricing", "Analytics"):
+        ss.page = "Workspace"
+        st.rerun()
+
     if page in ("Home", "Pricing", "Account"):
         page_style("public")
-    elif page in ("Analytics", "Workspace", "Customers"):
+    elif page in ("Analytics", "Workspace", "Customers", "Settings"):
         page_style("app")
 
     top_nav()
+    if ss.get("authed", False):
+        apply_theme_preset(ss.get("theme_preset"))
 
     if page == "Home":
         render_home()
@@ -2203,8 +2334,10 @@ else:
         render_workspace()
     elif page == "Customers":
         render_customers()
+    elif page == "Settings":
+        render_settings()
     else:
-        ss.page = "Home"
+        ss.page = "Workspace" if ss.get("authed", False) else "Home"
         st.rerun()
 
     show_footer = (

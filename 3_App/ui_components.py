@@ -2,6 +2,7 @@
 
 import plotly.graph_objects as go
 import streamlit as st
+import currency as currency_lib
 
 from theme import COLORS
 
@@ -57,22 +58,27 @@ def _chart_seq():
     return _CHART_COUNTER["n"]
 
 
-def peak_figure(series, horizontal=False, height=None, xaxis_labels=None):
+def peak_figure(series, horizontal=False, height=None, xaxis_labels=None, money=False):
     """One-hue bar chart with the peak bar highlighted in toast orange."""
     if series is None or (hasattr(series, "empty") and series.empty):
         return None
     peak = series.idxmax()
     colors = ["#F5C08C" if k != peak else COLORS["accent"] for k in series.index]
     labels = list(xaxis_labels) if xaxis_labels is not None else list(series.index)
+    prefix = currency_lib.currency_symbol() if money else ""
     if horizontal:
         fig = go.Figure(go.Bar(y=list(series.index), x=list(series.values),
                                orientation="h", marker_color=colors,
-                               hovertemplate="%{y}: %{x:,.0f}<extra></extra>"))
+                               hovertemplate=f"%{{y}}: {prefix}%{{x:,.0f}}<extra></extra>"))
         fig.update_yaxes(autorange="reversed")
+        if money:
+            fig.update_xaxes(tickprefix=prefix)
     else:
         fig = go.Figure(go.Bar(x=labels, y=list(series.values),
                                marker_color=colors,
-                               hovertemplate="%{x}: %{y:,.0f}<extra></extra>"))
+                               hovertemplate=f"%{{x}}: {prefix}%{{y:,.0f}}<extra></extra>"))
+        if money:
+            fig.update_yaxes(tickprefix=prefix)
     fig.update_layout(
         showlegend=False,
         font=dict(family="Inter, system-ui, sans-serif", color=COLORS["ink"], size=11),
@@ -98,7 +104,7 @@ def heatmap_figure(matrix, height=250):
             y=list(matrix.index),
             colorscale=[[0, "#FFF7EF"], [0.5, "#F5C08C"], [1, "#E87500"]],
             colorbar=dict(thickness=10, tickfont=dict(size=9)),
-            hovertemplate="%{y} %{x}:00<br>\u20a6%{z:,.0f}<extra></extra>",
+            hovertemplate="%{y} %{x}:00<br>" + currency_lib.currency_symbol() + "%{z:,.0f}<extra></extra>",
         )
     )
     fig.update_layout(

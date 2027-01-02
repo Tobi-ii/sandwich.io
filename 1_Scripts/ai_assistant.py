@@ -34,7 +34,9 @@ def _f(value: Any) -> float | None:
 def _money(value: float | None) -> str:
     if value is None:
         return "unavailable"
-    return f"NGN {value:,.0f}"
+    import currency as currency_lib
+    cur = currency_lib.get_currency()
+    return f"{cur['code']} {value:,.0f}"
 
 
 def _pct(value: float | None) -> str:

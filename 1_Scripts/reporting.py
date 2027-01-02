@@ -39,6 +39,7 @@ from reportlab.platypus import (
 )
 
 import metrics as M
+import currency as currency_lib
 from dashboard import PAGE_NAMES, build_page_data
 from filters import FilterContext
 
@@ -65,8 +66,8 @@ _FONT_CACHE: dict[str, Any] = {}
 # ---------------------------------------------------------------------------
 
 def format_money(value: Any) -> str:
-    """Format a headline money value as the screen does."""
-    return f"{NAIRA}{float(value):,.0f}"
+    """Format a headline money value using the active currency setting."""
+    return currency_lib.format_money(value)
 
 
 def format_optional_money(value: Any) -> str:
