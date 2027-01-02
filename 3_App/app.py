@@ -56,6 +56,13 @@ from ai_assistant import answer_question
 import currency as currency_lib
 from chart_builder import render_chart_builder, _COMPONENT, _ensure_columns, _aggregate, METRICS
 import plotly.express as px
+import streamlit.components.v1 as components
+from pathlib import Path
+
+_CUSTOM_TABS = components.declare_component(
+    "sandwich_custom_tabs",
+    path=str(Path(__file__).resolve().parent / "components" / "custom_tabs"),
+)
 import costs as costs_lib
 import expenses as expenses_lib
 import reporting as reporting_lib
@@ -1119,34 +1126,37 @@ def _render_dashboard_body(df, ex, demo=False):
                 st.rerun()
 
     if custom_items:
-        st.markdown('<div class="custom-pages-label">Custom chart pages (click active tab to rename)</div>', unsafe_allow_html=True)
-        with st.container(key="dashboard_custom_page_menu"):
-            # Wrap into rows of up to 5 to avoid squishing.
-            for row_start in range(0, len(custom_items), 5):
-                row = custom_items[row_start:row_start + 5]
-                slots = row + [None] * (5 - len(row))
-                cols = st.columns(5, gap="small")
-                for i, item in enumerate(slots):
-                    with cols[i]:
-                        if item is None:
-                            continue
-                        page_id, label, is_custom = item
-                        active = selected == page_id
-                        key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
-                        if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
-                            if active:
-                                ss["rename_custom_page_id"] = page_id
-                            else:
-                                ss["dash_page"] = page_id
-                                ss.pop("rename_custom_page_id", None)
-                            st.rerun()
+        st.markdown('<div class="custom-pages-label">Custom chart pages</div>', unsafe_allow_html=True)
+        tabs_payload = [{"id": pid, "name": label, "active": pid == selected} for pid, label, _ in custom_items]
+        is_dark = (ss.get("theme_preset") or "Sandwich") == "Midnight"
+        tab_event = _CUSTOM_TABS(tabs=tabs_payload, theme="dark" if is_dark else "light", key="custom_chart_tabs", default=None)
+        if isinstance(tab_event, dict):
+            event_key = f"{tab_event.get('action')}:{tab_event.get('id')}:{tab_event.get('ts')}"
+            if event_key and ss.get("_last_custom_tab_event") != event_key:
+                ss["_last_custom_tab_event"] = event_key
+                action = tab_event.get("action")
+                target = tab_event.get("id")
+                if action == "select" and target:
+                    ss["dash_page"] = target
+                    ss.pop("rename_custom_page_id", None)
+                    st.rerun()
+                elif action == "rename" and target:
+                    ss["dash_page"] = target
+                    ss["rename_custom_page_id"] = target
+                    st.rerun()
 
         rename_id = ss.get("rename_custom_page_id")
         rename_page = next((p for p in custom_pages if p["id"] == rename_id), None)
         if rename_page is not None:
-            r1, r2, r3 = st.columns([2.2, 0.6, 0.6])
+            r1, r2, r3 = st.columns([2.2, 0.7, 0.5])
             with r1:
-                new_tab_name = st.text_input("Rename custom chart page", value=rename_page.get("name", "Custom chart"), key=f"rename_input_{rename_id}")
+                new_tab_name = st.text_input(
+                    "Rename custom chart page",
+                    value=rename_page.get("name", "Custom chart"),
+                    key=f"rename_input_{rename_id}",
+                    label_visibility="collapsed",
+                    placeholder="Custom page name",
+                )
             with r2:
                 if st.button("Save name", key=f"save_name_{rename_id}", width="stretch", type="primary"):
                     rename_page["name"] = (new_tab_name or "").strip() or rename_page["name"]

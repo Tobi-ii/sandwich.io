@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { --surface:#FFFFFF; --line:#E5E7EB; --text:#1E222B; --muted:#6B7280; --accent:#E87500; }
+    body.dark { --surface:#15181D; --line:#2A2F37; --text:#F9FAFB; --muted:#A3AAB5; --accent:#F28A2D; }
+    html,body{margin:0;padding:0;background:transparent;font-family:Inter,system-ui,sans-serif;overflow:hidden;}
+    .wrap{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:stretch;}
+    .tab{
+      appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--text);
+      border-radius:9px;min-height:40px;padding:0.45rem 0.9rem;font-size:13px;font-weight:600;
+      cursor:pointer;white-space:nowrap;flex:1 1 120px;
+    }
+    .tab.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+    .hint{width:100%;font-size:11px;color:var(--muted);margin:2px 2px 0 2px;}
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script>
+    function sendMessageToStreamlitClient(type, data) {
+      const outData = Object.assign({isStreamlitMessage:true, type:type}, data);
+      window.parent.postMessage(outData, "*");
+    }
+    function init(){ sendMessageToStreamlitClient("streamlit:componentReady", {apiVersion:1}); }
+    function setFrameHeight(){
+      const h = Math.ceil(document.body.getBoundingClientRect().height + 8);
+      sendMessageToStreamlitClient("streamlit:setFrameHeight", {height: Math.max(56, h)});
+    }
+    let tabs = [];
+    function render(){
+      const wrap = document.getElementById('wrap');
+      wrap.innerHTML = '';
+      tabs.forEach(t => {
+        const b = document.createElement('button');
+        b.className = 'tab' + (t.active ? ' active' : '');
+        b.textContent = t.name;
+        b.title = t.active ? 'Double-click to rename' : 'Click to open';
+        b.addEventListener('click', () => {
+          sendMessageToStreamlitClient("streamlit:setComponentValue", {value: {action:'select', id:t.id, ts: Date.now()}});
+        });
+        b.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          sendMessageToStreamlitClient("streamlit:setComponentValue", {value: {action:'rename', id:t.id, ts: Date.now()}});
+        });
+        wrap.appendChild(b);
+      });
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = 'Double-click an active custom page tab to rename it.';
+      wrap.appendChild(hint);
+      setFrameHeight();
+    }
+    window.addEventListener("message", (event) => {
+      if (event.data.type !== "streamlit:render") return;
+      const args = event.data.args || {};
+      tabs = args.tabs || [];
+      document.body.classList.toggle('dark', args.theme === 'dark');
+      render();
+    });
+    init();
+  </script>
+</body>
+</html>
