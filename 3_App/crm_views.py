@@ -1128,7 +1128,7 @@ def render_customers_page(
         st.markdown(
             '<div class="crm-stub"><div class="crm-locked-title">Enterprise automation — stubbed</div>'
             "<p>Scheduled campaigns, webhook delivery receipts, multi-outlet roles, "
-            "POS/receipt linkage and advanced rules are not active in this build. "
+            "automatic POS API sync and advanced rules are not active in this build. "
             "Batch sends above are manual and user-triggered only.</p></div>",
             unsafe_allow_html=True,
         )

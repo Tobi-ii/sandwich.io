@@ -1927,6 +1927,10 @@ def _ask_sandwich_context(sales_df, expenses_df, ctx):
         customers = store.list_customers()
     except Exception:
         customers = []
+    try:
+        attributions = store.list_transaction_attributions(status="matched")
+    except Exception:
+        attributions = []
     return build_restaurant_context(
         restaurant=store.get_restaurant(),
         plan=ss.get("plan"),
@@ -1934,6 +1938,7 @@ def _ask_sandwich_context(sales_df, expenses_df, ctx):
         expenses_df=expenses_df,
         filter_context=ctx,
         customers=customers,
+        attributions=attributions,
     )
 
 
@@ -1949,7 +1954,7 @@ def _render_ask_sandwich_body(*, sales_df, expenses_df, ctx) -> None:
         ("How are we doing?", "Give me a performance summary"),
         ("Why is net profit locked?", "Why is net profit locked?"),
         ("What if costs drop 5%?", "What if costs drop 5%?"),
-        ("Who should I message?", "Which customers should I message this week?"),
+        ("Receipt matching?", "How many receipts are linked to customers and what does it mean?"),
     ]
     st.markdown('<div class="crm-mini-label">Quick questions</div>', unsafe_allow_html=True)
     cols = st.columns(2, gap="small")

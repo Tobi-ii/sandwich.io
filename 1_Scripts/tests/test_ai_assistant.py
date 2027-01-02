@@ -104,3 +104,20 @@ def test_answer_question_returns_grounded_summary():
     assert result["mode"] == "deterministic"
     assert "Revenue" in result["answer"]
     assert "NGN" in result["answer"]
+
+def test_context_and_answer_include_receipt_attribution():
+    df = _sales_df()
+    ctx = build_restaurant_context(
+        restaurant={"id": "rest_001", "name": "Fraiche", "slug": "fraiche"},
+        plan="Growth",
+        sales_df=df,
+        expenses_df=None,
+        filter_context=FilterContext(),
+        customers=[{"id": 1, "consent": True, "discount_code": "A", "discount_status": "issued"}],
+        attributions=[{"customer_id": 1, "receipt_key": "2026-01-01|R1", "status": "matched", "receipt_total": 5000.0}],
+    )
+    assert ctx["crm"]["matched_receipts"] == 1
+    assert ctx["crm"]["total_receipts"] == 2
+    result = answer_question("How many receipts are linked to customers?", ctx, use_local_model=False)
+    assert "Linked receipts: 1 of 2" in result["answer"]
+    assert "Only linked receipts count" in result["answer"]

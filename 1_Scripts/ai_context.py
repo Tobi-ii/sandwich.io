@@ -37,6 +37,7 @@ def build_restaurant_context(
     expenses_df: pd.DataFrame | None,
     filter_context: FilterContext | None = None,
     customers: list[dict[str, Any]] | None = None,
+    attributions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a compact, read-only context pack for AI guidance."""
     df = sales_df.copy() if sales_df is not None else pd.DataFrame()
@@ -68,12 +69,20 @@ def build_restaurant_context(
             category_mix = []
 
     customer_rows = list(customers or [])
+    attribution_rows = list(attributions or [])
+    receipts = crm_lib.receipt_summaries(df) if not df.empty else []
+    coverage = crm_lib.attribution_coverage(receipts, attribution_rows)
     crm = {
         "total_customers": len(customer_rows),
         "consented_customers": sum(1 for c in customer_rows if c.get("consent")),
         "issued_codes": sum(1 for c in customer_rows if c.get("discount_code")),
         "redeemed_codes": sum(1 for c in customer_rows if c.get("discount_status") == "redeemed"),
         "birthdays_next_30_days": len(crm_lib.upcoming_birthdays(customer_rows, days=30)),
+        "matched_receipts": int(coverage.get("matched_receipts") or 0),
+        "total_receipts": int(coverage.get("total_receipts") or 0),
+        "receipt_coverage_pct": float(coverage.get("receipt_coverage_pct") or 0.0),
+        "matched_sales": float(coverage.get("matched_sales") or 0.0),
+        "sales_coverage_pct": float(coverage.get("sales_coverage_pct") or 0.0),
     }
 
     gate = {
@@ -149,6 +158,7 @@ def context_prompt(context: dict[str, Any]) -> str:
         f"Top dish={k.get('top_dish')} Best weekday={k.get('best_weekday')} Peak hour={k.get('peak_hour')}",
         f"Cost coverage={g.get('cost_coverage_label')} unlocked={g.get('unlocked')} uncosted_items={g.get('uncosted_items')} net_blocked_by_filter={g.get('net_profit_blocked_by_filter')} blocking_filters={g.get('blocking_filters')}",
         f"CRM customers={crm.get('total_customers')} consented={crm.get('consented_customers')} birthdays_next_30_days={crm.get('birthdays_next_30_days')} redeemed_codes={crm.get('redeemed_codes')}",
+        f"Receipt attribution matched={crm.get('matched_receipts')}/{crm.get('total_receipts')} ({_pct(crm.get('receipt_coverage_pct'))}) matched_sales={_money(crm.get('matched_sales'))} ({_pct(crm.get('sales_coverage_pct'))})",
     ]
     top = context.get("top_items") or []
     if top:

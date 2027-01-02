@@ -181,11 +181,20 @@ def _deterministic_answer(question: str, context: Mapping[str, Any]) -> str:
             f"- Data gate: cost coverage {g.get('cost_coverage_label')}, uncosted items {g.get('uncosted_items', 0)}.",
         ])
 
+    if any(x in q for x in ["receipt match", "linked receipt", "linked customer", "attribution", "linked sales", "who bought", "purchase history", "receipts are linked", "linked to customers"]):
+        return "\n".join([
+            f"- Linked receipts: {crm.get('matched_receipts', 0)} of {crm.get('total_receipts', 0)} ({_pct(crm.get('receipt_coverage_pct') or 0.0)}). Matched sales: {_money(crm.get('matched_sales'))} ({_pct(crm.get('sales_coverage_pct') or 0.0)} of visible sales)." ,
+            f"- Customers: {crm.get('total_customers', 0)} total, {crm.get('consented_customers', 0)} consented.",
+            "- Only linked receipts count as a customer's purchase history. Anonymous/unlinked sales stay anonymous.",
+            "- Next step: in Customers, use Receipt matching to link a receipt to a confirmed customer (phone/QR/manual). Unmatch mistakes; never guess.",
+        ])
+
     if any(x in q for x in ["customer", "crm", "birthday", "message", "campaign", "whatsapp", "email"]):
         return "\n".join([
             f"- Customers: {crm.get('total_customers', 0)} total, {crm.get('consented_customers', 0)} consented.",
             f"- Birthdays in next 30 days: {crm.get('birthdays_next_30_days', 0)}.",
             f"- Discount codes redeemed: {crm.get('redeemed_codes', 0)} of {crm.get('issued_codes', 0)} issued.",
+            f"- Receipt linkage: {crm.get('matched_receipts', 0)}/{crm.get('total_receipts', 0)} receipts linked ({_pct(crm.get('receipt_coverage_pct') or 0.0)})." ,
             "- Next step: use Growth outreach to pick a segment/template, preview consented recipients, then send via configured sender identity or export CSV.",
         ])
 
