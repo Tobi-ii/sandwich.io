@@ -1097,16 +1097,17 @@ def _render_dashboard_body(df, ex, demo=False):
     nav_items = [(name, name, False) for name in builtins] + [(p["id"], p["name"], True) for p in custom_pages]
     # render tab row as compact menu bar
     with st.container(key="dashboard_page_menu"):
-        cols = st.columns([1, 0.9, 0.8, 1.1, 1.1, 1.2] + ([1] * len(custom_pages)) + [0.35], gap="small")
+        widths = [max(0.8, len(label) * 0.11 + 0.45) for _, label, _ in nav_items] + [0.45]
+        cols = st.columns(widths, gap="small")
         for i, (page_id, label, is_custom) in enumerate(nav_items):
             with cols[i]:
                 active = selected == page_id
                 key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
-                if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
+                if st.button(label, key=key, width="content", type="primary" if active else "secondary"):
                     ss["dash_page"] = page_id
                     st.rerun()
         with cols[-1]:
-            if st.button("+", key="dash_add_chart_page", width="stretch", help="Add custom chart page"):
+            if st.button("+", key="dash_add_chart_page", width="content", help="Add custom chart page"):
                 n = len(custom_pages) + 1
                 new_page = {"id": f"custom_{int(pd.Timestamp.utcnow().timestamp())}_{n}", "name": f"Custom {n}", "state": {"x": "month", "y": "revenue", "group": "", "chartType": "bar", "agg": "sum"}}
                 custom_pages = custom_pages + [new_page]

@@ -593,11 +593,13 @@ header[data-testid="stHeader"] { display:none !important; }
 .st-key-dashboard_page_menu .stButton > button {
   border-radius: 9px !important;
   min-height: 2.2rem !important;
-  padding: 0.35rem 0.8rem !important;
+  padding: 0.35rem 0.9rem !important;
   box-shadow: none !important;
   font-size: 0.84rem !important;
   white-space: nowrap !important;
+  min-width: max-content !important;
 }
+.st-key-dashboard_page_menu [data-testid="stColumn"] > div { width: auto !important; }
 
 /* Keep filters reachable while the dashboard is scrolled. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-dashboard_filters) {
