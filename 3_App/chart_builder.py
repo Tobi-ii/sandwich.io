@@ -23,6 +23,7 @@ DIMENSIONS = {
     "category": "category",
     "item_name": "item_name",
     "payment": "payment",
+    "receipt_no": "receipt_no",
 }
 METRICS = {
     "revenue": ("Revenue", "money"),
@@ -102,17 +103,40 @@ def _aggregate(df: pd.DataFrame, x: str, y: str, group: str, agg: str) -> pd.Dat
     return out
 
 
-def render_chart_builder(df: pd.DataFrame | None) -> None:
+def render_chart_builder(df: pd.DataFrame | None, *, store=None) -> None:
     st.markdown(
         '<div class="crm-section-head"><span class="eyebrow-text">Chart builder</span>'
         "<h2>Build your own chart</h2></div>",
         unsafe_allow_html=True,
     )
     st.caption("Drag fields from Sales / Profit / Menu / Time into the slots. The chart updates automatically.")
-    state = _COMPONENT(state=DEFAULT_STATE, key="chart_builder", default=DEFAULT_STATE)
+
+    initial = dict(DEFAULT_STATE)
+    if store is not None:
+        try:
+            raw = store.get_setting("chart_builder_preset", "")
+            if raw:
+                import json
+                saved = json.loads(raw)
+                if isinstance(saved, dict):
+                    initial.update({k: v for k, v in saved.items() if k in DEFAULT_STATE})
+        except Exception:
+            pass
+
+    state = _COMPONENT(state=initial, key="chart_builder", default=initial)
     if not isinstance(state, dict):
-        state = dict(DEFAULT_STATE)
-    state = {**DEFAULT_STATE, **state}
+        state = dict(initial)
+    state = {**initial, **{k: v for k, v in state.items() if k in DEFAULT_STATE}}
+
+    c1, c2 = st.columns([1, 5])
+    with c1:
+        if st.button("Save chart setup", key="save_chart_builder"):
+            if store is not None:
+                import json
+                store.set_setting("chart_builder_preset", json.dumps(state))
+                st.success("Chart setup saved.")
+    with c2:
+        st.caption("Saved per restaurant. Drag fields into slots to change the chart.")
 
     if df is None or df.empty:
         st.info("Load data to use the chart builder.")

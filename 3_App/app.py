@@ -1100,7 +1100,11 @@ def _render_dashboard_body(df, ex, demo=False):
     with tabs[5]:
         _render_profitability_page(fdf, ex, ctx, m, data=snapshots["Profitability"])
 
-    render_chart_builder(fdf)
+    try:
+        _chart_store = get_store()
+    except Exception:
+        _chart_store = None
+    render_chart_builder(fdf, store=_chart_store)
     render_ask_sandwich(sales_df=fdf, expenses_df=ex, ctx=ctx)
 
 

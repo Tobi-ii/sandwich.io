@@ -131,6 +131,9 @@
         {id:"hour", label:"Hour", kind:"dim"},
         {id:"daypart", label:"Daypart", kind:"dim"},
       ]},
+      {name:"Customers", fields:[
+        {id:"receipt_no", label:"Receipt/customer order", kind:"dim"},
+      ]},
     ];
 
     let state = {x:"month", y:"revenue", group:"", chartType:"bar", agg:"sum"};
