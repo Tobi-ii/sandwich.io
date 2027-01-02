@@ -575,31 +575,32 @@ header[data-testid="stHeader"] { display:none !important; }
 /* ---------- Dashboard cards, KPIs, tabs ---------- */
 .st-key-dashboard { margin-top:0.35rem; }
 .st-key-dashboard_page_menu [data-testid="stHorizontalBlock"] {
-  gap: 0 !important;
+  gap: 0.35rem !important;
   align-items: stretch;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 4px;
-  width: fit-content;
+  padding: 0.4rem;
+  width: 100%;
   max-width: 100%;
-  flex-wrap: wrap;
+  flex-wrap: wrap !important;
 }
 .st-key-dashboard_page_menu [data-testid="column"] {
-  padding: 0 2px !important;
+  padding: 0 !important;
   min-width: 0;
+  display: flex;
 }
-.st-key-dashboard_page_menu .stButton { margin: 0 !important; }
+.st-key-dashboard_page_menu .stButton { margin: 0 !important; width: 100%; }
 .st-key-dashboard_page_menu .stButton > button {
   border-radius: 9px !important;
-  min-height: 2.2rem !important;
-  padding: 0.35rem 0.9rem !important;
+  min-height: 2.45rem !important;
+  padding: 0.45rem 0.9rem !important;
   box-shadow: none !important;
   font-size: 0.84rem !important;
   white-space: nowrap !important;
-  min-width: max-content !important;
+  width: 100% !important;
+  margin: 0 !important;
 }
-.st-key-dashboard_page_menu [data-testid="stColumn"] > div { width: auto !important; }
 
 /* Keep filters reachable while the dashboard is scrolled. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-dashboard_filters) {
