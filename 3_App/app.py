@@ -1106,6 +1106,7 @@ def _render_dashboard_body(df, ex, demo=False):
                 key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
                 if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
                     ss["dash_page"] = page_id
+                    ss.pop("rename_custom_page_id", None)
                     st.rerun()
         with cols[-1]:
             if st.button("+", key="dash_add_chart_page", width="stretch", help="Add custom chart page"):
@@ -1114,10 +1115,11 @@ def _render_dashboard_body(df, ex, demo=False):
                 custom_pages = custom_pages + [new_page]
                 _save_custom_chart_pages(custom_pages)
                 ss["dash_page"] = new_page["id"]
+                ss.pop("rename_custom_page_id", None)
                 st.rerun()
 
     if custom_items:
-        st.markdown('<div class="custom-pages-label">Custom chart pages</div>', unsafe_allow_html=True)
+        st.markdown('<div class="custom-pages-label">Custom chart pages (click active tab to rename)</div>', unsafe_allow_html=True)
         with st.container(key="dashboard_custom_page_menu"):
             # Wrap into rows of up to 5 to avoid squishing.
             for row_start in range(0, len(custom_items), 5):
@@ -1132,8 +1134,29 @@ def _render_dashboard_body(df, ex, demo=False):
                         active = selected == page_id
                         key = f"dash_tab_{page_id}_{'a' if active else 'b'}"
                         if st.button(label, key=key, width="stretch", type="primary" if active else "secondary"):
-                            ss["dash_page"] = page_id
+                            if active:
+                                ss["rename_custom_page_id"] = page_id
+                            else:
+                                ss["dash_page"] = page_id
+                                ss.pop("rename_custom_page_id", None)
                             st.rerun()
+
+        rename_id = ss.get("rename_custom_page_id")
+        rename_page = next((p for p in custom_pages if p["id"] == rename_id), None)
+        if rename_page is not None:
+            r1, r2, r3 = st.columns([2.2, 0.6, 0.6])
+            with r1:
+                new_tab_name = st.text_input("Rename custom chart page", value=rename_page.get("name", "Custom chart"), key=f"rename_input_{rename_id}")
+            with r2:
+                if st.button("Save name", key=f"save_name_{rename_id}", width="stretch", type="primary"):
+                    rename_page["name"] = (new_tab_name or "").strip() or rename_page["name"]
+                    _save_custom_chart_pages([rename_page if p["id"] == rename_id else p for p in custom_pages])
+                    ss.pop("rename_custom_page_id", None)
+                    st.rerun()
+            with r3:
+                if st.button("Cancel", key=f"cancel_rename_{rename_id}", width="stretch"):
+                    ss.pop("rename_custom_page_id", None)
+                    st.rerun()
 
     st.markdown("<div style='height:0.35rem'></div>", unsafe_allow_html=True)
 
