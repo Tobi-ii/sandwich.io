@@ -612,14 +612,15 @@ header[data-testid="stHeader"] { display:none !important; }
 .kpi-card .value.tone-negative { color:var(--fix); }
 .kpi-card .value.small { font-size:1.1rem; letter-spacing:-.015em; }
 .kpi-card .cap { color:var(--muted); font-size:0.74rem; line-height:1.4; margin-top:0.42rem; }
-.kpi-grid { display:grid; gap:1rem; grid-auto-rows:1fr; width:100%; margin:0; }
+.kpi-grid { display:grid; gap:1rem; grid-auto-rows:1fr; width:100%; margin:0 0 1rem 0; }
 .kpi-grid .kpi-card { display:flex; flex-direction:column; min-width:0; height:100%; box-sizing:border-box; }
 .kpi-grid .kpi-card .value { overflow-wrap:anywhere; }
 
 .st-key-dashboard [class*="st-key-chart_"],
 .st-key-dashboard [class*="st-key-card_"] {
-  background:#fff !important; border:1px solid var(--line) !important; border-radius:15px !important;
+  background:var(--surface) !important; border:1px solid var(--line) !important; border-radius:15px !important;
   padding:1.05rem 1.15rem 0.85rem !important; box-shadow:var(--shadow-sm) !important;
+  margin-bottom:0.9rem !important;
 }
 .chart-title { font-family:var(--display); font-weight:700; font-size:0.93rem; letter-spacing:-.02em; color:var(--ink); margin:0 0 0.15rem; }
 .chart-card-sub { color:var(--muted); font-size:0.72rem; margin:0 0 0.35rem; }

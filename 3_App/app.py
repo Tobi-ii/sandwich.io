@@ -2295,6 +2295,9 @@ def apply_theme_preset(preset_name: str | None = None) -> None:
         [class*="st-key-expense_row_"]:hover, [class*="st-key-expense_row_"]:focus-within {{
           background: {preset.get('accent_light', '#FFF4E6')}22 !important;
         }}
+        .kpi-grid {{ margin-bottom: 1rem !important; gap: 1rem !important; }}
+        .st-key-dashboard [data-testid="stHorizontalBlock"] {{ row-gap: 0.8rem; }}
+        .chart-card, [data-testid="stVerticalBlockBorderWrapper"] {{ margin-bottom: 0.25rem; }}
         .st-key-dashboard [data-testid="stDownloadButton"] button,
         .st-key-new_upload button, .st-key-demo_pricing button {{
           background: {preset['surface']} !important;
