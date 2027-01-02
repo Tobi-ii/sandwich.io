@@ -10,7 +10,7 @@ _CHART_THEME = {"text": "#1E222B", "grid": "#F1F3F5", "line": "#E5E7EB", "dark":
 
 def set_chart_theme(*, dark=False):
     if dark:
-        _CHART_THEME.update({"text": "#F9FAFB", "grid": "#37415155", "line": "#4B5563", "dark": True})
+        _CHART_THEME.update({"text": "#F9FAFB", "grid": "rgba(75,85,99,0.45)", "line": "#4B5563", "dark": True})
     else:
         _CHART_THEME.update({"text": "#1E222B", "grid": "#F1F3F5", "line": "#E5E7EB", "dark": False})
 
