@@ -1198,8 +1198,10 @@ def _render_dashboard_body(df, ex, demo=False):
             ss["custom_chart_pages"] = [page if p["id"] == page["id"] else p for p in custom_pages]
 
         st.caption("Drag fields from Sales / Profit / Menu / Time / Customers into slots. This chart updates automatically.")
+        is_dark = (ss.get("theme_preset") or "Sandwich") == "Midnight"
         state = _COMPONENT(
             state=page.get("state") or {"x":"month","y":"revenue","group":"","chartType":"bar","agg":"sum"},
+            theme="dark" if is_dark else "light",
             key=f"chart_builder_{page['id']}",
             default=page.get("state") or {"x":"month","y":"revenue","group":"","chartType":"bar","agg":"sum"},
             height=430,

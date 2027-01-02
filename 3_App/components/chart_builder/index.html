@@ -9,40 +9,44 @@
       --accent:#E87500; --accent-light:#FFF4E6; --radius:12px;
       font-family: Inter, system-ui, -apple-system, sans-serif;
     }
+    body.dark {
+      --bg:#0F1115; --surface:#15181D; --line:#2A2F37; --text:#F9FAFB; --muted:#A3AAB5;
+      --accent:#F28A2D; --accent-light:#2A1F16;
+    }
     html, body { margin:0; padding:0; background:transparent; color:var(--text); overflow:hidden; }
     body { height:auto; }
     .wrap { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:16px; }
-    .title { font-size:14px; font-weight:700; margin:0 0 4px; }
+    .title { font-size:14px; font-weight:700; margin:0 0 4px; color:var(--text); }
     .sub { font-size:12px; color:var(--muted); margin:0 0 14px; line-height:1.5; }
     .grid { display:grid; grid-template-columns: 1.1fr 1.4fr; gap:16px; }
-    .panel { background:#FCFCFD; border:1px solid var(--line); border-radius:12px; padding:12px; min-height:120px; }
+    .panel { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px; min-height:120px; }
     .panel h4 { margin:0 0 10px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
     .sector { margin-bottom:10px; }
     .sector-name { font-size:11px; font-weight:700; color:var(--muted); margin:0 0 6px; text-transform:uppercase; letter-spacing:.04em; }
     .chips { display:flex; flex-wrap:wrap; gap:8px; }
     .chip {
-      background:#fff; border:1px solid var(--line); border-radius:999px; padding:7px 10px;
-      font-size:12px; font-weight:600; cursor:grab; user-select:none;
+      background:var(--surface); border:1px solid var(--line); border-radius:999px; padding:7px 10px;
+      font-size:12px; font-weight:600; cursor:grab; user-select:none; color:var(--text);
       box-shadow:0 1px 2px rgba(0,0,0,.03);
     }
     .chip:active { cursor:grabbing; }
-    .chip.money { border-color:#FAD7B0; background:#FFF9F2; }
-    .chip.dim { border-color:#D7E3F7; background:#F7FAFF; }
+    .chip.money { border-color:#FAD7B0; background:color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+    .chip.dim { border-color:#D7E3F7; background:color-mix(in srgb, #6B9BD1 10%, var(--surface)); }
     .dropzones { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
     .drop {
-      background:#fff; border:1.5px dashed #D1D5DB; border-radius:12px; padding:10px; min-height:72px;
+      background:var(--surface); border:1.5px dashed #9CA3AF; border-radius:12px; padding:10px; min-height:72px;
       transition:.15s ease;
     }
     .drop.over { border-color:var(--accent); background:var(--accent-light); }
     .drop label { display:block; font-size:11px; font-weight:700; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:.04em; }
-    .drop .hint { font-size:12px; color:#9CA3AF; }
-    .drop .value { display:inline-flex; align-items:center; gap:8px; background:var(--accent-light); border:1px solid #F6D2AA; color:#8A4A0B; padding:7px 10px; border-radius:999px; font-size:12px; font-weight:700; }
-    .drop .clear { border:none; background:transparent; color:#8A4A0B; cursor:pointer; font-size:13px; padding:0; line-height:1; }
+    .drop .hint { font-size:12px; color:var(--muted); }
+    .drop .value { display:inline-flex; align-items:center; gap:8px; background:var(--accent-light); border:1px solid var(--accent); color:var(--text); padding:7px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+    .drop .clear { border:none; background:transparent; color:var(--accent); cursor:pointer; font-size:13px; padding:0; line-height:1; }
     .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; align-items:end; }
     .control { display:flex; flex-direction:column; gap:4px; }
     .control label { font-size:11px; color:var(--muted); font-weight:700; }
     select, button {
-      font:inherit; font-size:12px; border-radius:10px; border:1px solid var(--line); padding:9px 10px; background:#fff;
+      font:inherit; font-size:12px; border-radius:10px; border:1px solid var(--line); padding:9px 10px; background:var(--surface); color:var(--text);
     }
     button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700; cursor:pointer; }
     button.secondary { cursor:pointer; }
@@ -226,6 +230,7 @@
       if (event.data.type !== "streamlit:render") return;
       const args = event.data.args || {};
       if (args.state) { state = Object.assign(state, args.state); }
+      document.body.classList.toggle('dark', args.theme === 'dark');
       renderSlots(); setFrameHeight();
     });
 

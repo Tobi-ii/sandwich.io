@@ -123,7 +123,8 @@ def render_chart_builder(df: pd.DataFrame | None, *, store=None) -> None:
         except Exception:
             pass
 
-    state = _COMPONENT(state=initial, key="chart_builder", default=initial, height=430)
+    is_dark = (st.session_state.get("theme_preset") or "Sandwich") == "Midnight"
+    state = _COMPONENT(state=initial, theme="dark" if is_dark else "light", key="chart_builder", default=initial, height=430)
     if not isinstance(state, dict):
         state = dict(initial)
     state = {**initial, **{k: v for k, v in state.items() if k in DEFAULT_STATE}}
