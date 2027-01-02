@@ -1133,7 +1133,7 @@ def _render_dashboard_body(df, ex, demo=False):
             ss["dash_page"] = "Overview"
             st.rerun()
         # custom chart page controls
-        h1, h2, h3 = st.columns([2.2, 0.8, 0.8], vertical_alignment="end")
+        h1, h2, h3 = st.columns([2.2, 0.8, 0.8], vertical_alignment="bottom")
         with h1:
             new_name = st.text_input("Chart page name", value=page.get("name", "Custom chart"), key=f"chart_name_{page['id']}")
         with h2:
